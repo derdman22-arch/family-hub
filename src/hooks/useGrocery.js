@@ -1,18 +1,24 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   fetchGrocery, addGroceryItem, patchGroceryItem, deleteGroceryItem, clearCheckedGrocery,
+  fetchGroceryLists, createGroceryList,
 } from '../services/groceryService';
 import { useLiveRefresh } from './useLiveRefresh';
 
 export function useGrocery() {
   const [items, setItems] = useState([]);
+  const [lists, setLists] = useState([]); // newest (current) first
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   const load = useCallback(async () => {
     try {
       setError(null);
-      setItems(await fetchGrocery());
+      // In order: the first-ever items request sets up the initial list
+      const nextItems = await fetchGrocery();
+      const nextLists = await fetchGroceryLists();
+      setItems(nextItems);
+      setLists(nextLists);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -54,5 +60,11 @@ export function useGrocery() {
     () => clearCheckedGrocery()
   );
 
-  return { items, loading, error, add, toggle, remove, clearChecked };
+  // Starts a new current list; the server moves unbought items onto it
+  async function newList() {
+    await createGroceryList();
+    await load();
+  }
+
+  return { items, lists, loading, error, add, toggle, remove, clearChecked, newList };
 }
