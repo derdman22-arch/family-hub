@@ -18,7 +18,8 @@ async function enrichWithUsers(notes) {
 
   return notes.map((n) => {
     const obj = n.toObject();
-    obj.assignedTo = obj.assignedTo || obj.createdBy?.userId || null;
+    // API shape: a user id, or null for unassigned
+    obj.assignedTo = obj.assignedTo === Note.UNASSIGNED ? null : (obj.assignedTo || obj.createdBy?.userId || null);
     const cb = obj.createdBy?.userId && byId[obj.createdBy.userId];
     if (cb) obj.createdBy = { ...obj.createdBy, name: cb.name, picture: cb.picture };
     const done = obj.completedBy?.userId && byId[obj.completedBy.userId];
@@ -95,7 +96,10 @@ router.post('/', async (req, res) => {
   const dueDate = parseDueDate(req.body.dueDate ?? null);
   if (dueDate === undefined) return res.status(400).json({ error: 'Invalid due date' });
   try {
-    const assignee = (await validAssignee(assignedTo)) ?? req.user.userId;
+    // null = unassigned; missing or unknown = the creator
+    const assignee = assignedTo === null
+      ? Note.UNASSIGNED
+      : (await validAssignee(assignedTo)) ?? req.user.userId;
     const note = await Note.create({
       id: randomUUID(),
       text,
@@ -107,9 +111,11 @@ router.post('/', async (req, res) => {
     res.status(201).json(enriched);
 
     const who = firstName(enriched.createdBy.name, req.user.email);
-    const forYou = assignee !== req.user.userId;
+    const title = assignee === Note.UNASSIGNED ? `${who} added a to-do for anyone`
+      : assignee !== req.user.userId ? `${who} added a to-do for you`
+      : `${who} added a to-do`;
     notifyOthers(req.user.userId, {
-      title: forYou ? `${who} added a to-do for you` : `${who} added a to-do`,
+      title,
       body: dueDate ? `${note.text} · due ${formatDue(dueDate)}` : note.text,
     });
   } catch (err) {
@@ -136,7 +142,9 @@ router.patch('/:id', async (req, res) => {
   }
 
   try {
-    if (assignedTo !== undefined) {
+    if (assignedTo === null) {
+      patch.assignedTo = Note.UNASSIGNED;
+    } else if (assignedTo !== undefined) {
       const assignee = await validAssignee(assignedTo);
       if (!assignee) return res.status(400).json({ error: 'Unknown assignee' });
       patch.assignedTo = assignee;

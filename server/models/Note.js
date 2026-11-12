@@ -13,7 +13,8 @@ const noteSchema = new mongoose.Schema(
     text:        { type: String, required: true, trim: true, maxlength: 500 },
     priority:    { type: String, enum: ['High', 'Medium', 'Low'], default: 'Medium' },
     dueDate:     { type: Date, default: null },
-    // Whose list it's on. Older notes don't have it and belong to their creator.
+    // Whose list it's on: a user id, or UNASSIGNED for anyone. Older notes
+    // don't have it (null) and belong to their creator.
     assignedTo:  { type: String, default: null },
     completedAt: { type: Date, default: null },
     completedBy: { type: userRefSchema, default: null },
@@ -29,5 +30,8 @@ noteSchema.statics.openFor = function openFor(userId) {
     $or: [{ assignedTo: userId }, { assignedTo: null, 'createdBy.userId': userId }],
   };
 };
+
+// Stored in assignedTo for to-dos on nobody's list (null already means "creator's")
+noteSchema.statics.UNASSIGNED = 'unassigned';
 
 module.exports = mongoose.model('Note', noteSchema);

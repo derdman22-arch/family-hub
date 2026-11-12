@@ -24,6 +24,7 @@ const chipClass = (active) => `px-2.5 py-1 rounded-full text-xs font-medium bord
   active ? 'bg-blue-600 border-blue-500 text-white' : 'border-gray-700 text-gray-400 hover:text-white'
 }`;
 
+// value is a user id, or null for unassigned ("Anyone")
 function PersonChips({ people, value, onChange, me }) {
   return (
     <div className="flex gap-1.5">
@@ -32,6 +33,9 @@ function PersonChips({ people, value, onChange, me }) {
           {p.id === me.id ? 'Me' : firstName(p)}
         </button>
       ))}
+      <button type="button" onClick={() => onChange(null)} className={chipClass(value === null)}>
+        Anyone
+      </button>
     </div>
   );
 }
@@ -71,7 +75,8 @@ function TodoItem({ todo, me, people, showOwner, onUpdate, onRemove }) {
   const [text, setText] = useState(todo.text);
   const done = !!todo.completedAt;
   const owner = people.find((p) => p.id === todo.assignedTo);
-  const fromSomeoneElse = todo.createdBy?.userId && todo.createdBy.userId !== todo.assignedTo;
+  const unassigned = todo.assignedTo === null;
+  const fromSomeoneElse = !unassigned && todo.createdBy?.userId && todo.createdBy.userId !== todo.assignedTo;
   const due = !done && dueInfo(todo.dueDate);
 
   function save(e) {
@@ -83,7 +88,7 @@ function TodoItem({ todo, me, people, showOwner, onUpdate, onRemove }) {
   const meta = done
     ? `Done${todo.completedBy?.name ? ` by ${firstName(todo.completedBy)}` : ''} · ${timeAgo(todo.completedAt)}`
     : [
-        showOwner && owner && (owner.id === me.id ? 'Mine' : `${firstName(owner)}'s`),
+        unassigned ? 'Anyone' : showOwner && owner && (owner.id === me.id ? 'Mine' : `${firstName(owner)}'s`),
         fromSomeoneElse && `from ${firstName(todo.createdBy)}`,
         timeAgo(todo.createdAt),
       ].filter(Boolean).join(' · ');
@@ -187,12 +192,13 @@ export default function TodosPage({ me, users }) {
     }
   }
 
-  const inView = todos.filter((t) => view === 'all' || t.assignedTo === view);
+  // Unassigned to-dos show on everyone's tab
+  const inView = todos.filter((t) => view === 'all' || t.assignedTo === view || t.assignedTo === null);
   const open = sortOpenTodos(inView.filter((t) => !t.completedAt));
   const done = inView
     .filter((t) => t.completedAt)
     .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
-  const openCount = (id) => todos.filter((t) => !t.completedAt && t.assignedTo === id).length;
+  const openCount = (id) => todos.filter((t) => !t.completedAt && (t.assignedTo === id || t.assignedTo === null)).length;
 
   const tabs = [
     ...people.map((p) => ({ id: p.id, label: p.id === me.id ? 'Mine' : firstName(p), count: openCount(p.id) })),
