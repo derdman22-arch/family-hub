@@ -129,7 +129,7 @@ export default function OverviewPage({ me, users }) {
     const i = people.findIndex((p) => p.id === id);
     return PERSON_COLORS[i] || OTHER_COLOR;
   };
-  const nameOf = (id) => firstName(people.find((p) => p.id === id));
+  const nameOf = (id) => (id === null ? 'Anyone' : firstName(people.find((p) => p.id === id)));
 
   // ── Needs attention ──
   const open = todos.filter((t) => !t.completedAt);
@@ -290,6 +290,17 @@ export default function OverviewPage({ me, users }) {
               </p>
             </>
           )}
+        </Card>
+
+        <Card title="Reference">
+          {/* Static page in public/, so a plain link (full page load), not a router Link */}
+          <a href="/tires.html" className="flex items-center justify-between bg-gray-800/60 rounded-xl px-3 py-3 active:bg-gray-800">
+            <span>
+              <span className="block text-gray-100">Tire cost comparison</span>
+              <span className="block text-xs text-gray-400">Lexus NX300 vs Highlander XLE · Costco, Nov 2026</span>
+            </span>
+            <span className="text-blue-400">→</span>
+          </a>
         </Card>
       </div>
     </div>
