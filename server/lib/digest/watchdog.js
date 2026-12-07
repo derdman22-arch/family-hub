@@ -4,10 +4,12 @@ const { notifyOthers } = require('../push');
 const { DEFAULT_TEAMS } = require('./sports');
 
 // The morning digest task runs at 5:41 AM Eastern and usually posts by 6:15.
-// If today's digest still isn't saved by 7:30, push one alert so the family
+// If today's digest still isn't saved by 7:40, push one alert so the family
 // knows (and can tap "Run digest now"). Checked every 10 minutes; the date of
 // the last alert is stored so a server restart doesn't alert twice.
-const ALERT_AFTER = 7 * 60 + 30; // minutes after midnight, Eastern
+// 7:40, so the 7:30 morning heads-up (lib/morning.js) normally carries this
+// news and claims the alert first; this check is the fallback.
+const ALERT_AFTER = 7 * 60 + 40; // minutes after midnight, Eastern
 const CHECK_EVERY_MS = 10 * 60 * 1000;
 
 function easternNow(now = new Date()) {
