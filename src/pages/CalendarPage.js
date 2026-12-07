@@ -253,7 +253,7 @@ function formDefaults(event, defaultDate) {
 
 // ─── Add / Edit Event Modal ───────────────────────────────────────────────────
 
-function EventFormModal({ event, defaultDate, onClose, onSave }) {
+export function EventFormModal({ event, defaultDate, onClose, onSave }) {
   const [defaults] = useState(() => formDefaults(event, defaultDate));
   const [title, setTitle] = useState(defaults.title);
   const [date, setDate] = useState(defaults.date);

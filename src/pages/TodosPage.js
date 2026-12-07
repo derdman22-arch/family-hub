@@ -29,7 +29,7 @@ const chipClass = (active) => `inline-flex items-center min-h-[34px] px-3 rounde
 }`;
 
 // value is a user id, or null for unassigned ("Anyone")
-function PersonChips({ people, value, onChange, me }) {
+export function PersonChips({ people, value, onChange, me }) {
   return (
     <div className="flex gap-1.5">
       {people.map((p) => (
@@ -45,7 +45,7 @@ function PersonChips({ people, value, onChange, me }) {
 }
 
 // Quick picks for a due date, plus a full date picker
-function DueDatePicker({ value, onChange }) {
+export function DueDatePicker({ value, onChange }) {
   const today = todayStr();
   const tomorrow = toDateStr(addDays(new Date(), 1));
   const custom = value && value !== today && value !== tomorrow;
@@ -75,7 +75,7 @@ function DueDatePicker({ value, onChange }) {
 }
 
 // How often a to-do repeats: quick picks, or "Every N days/weeks/months/years"
-function RepeatPicker({ value, onChange }) {
+export function RepeatPicker({ value, onChange }) {
   const isPreset = !value || REPEAT_PRESETS.some((p) => sameRepeat(p, value));
   const [custom, setCustom] = useState(!isPreset);
   const every = value?.every || 2;
@@ -90,7 +90,7 @@ function RepeatPicker({ value, onChange }) {
           </button>
         ))}
         <button type="button" className={chipClass(custom)}
-          onClick={() => { setCustom(true); onChange({ every, unit }); }}>
+          onClick={() => { setCustom(true); onChange(isPreset ? { every: 2, unit: 'month' } : { every, unit }); }}>
           Custom
         </button>
         {value && (
@@ -295,7 +295,7 @@ export default function TodosPage({ me, users }) {
                 <PersonChips people={people} me={me} value={assignee} onChange={setAssignee} />
               </>
             )}
-            <span className="ml-auto flex gap-1.5">
+            <span className="flex gap-1.5">
               {!showDate && (
                 <button type="button" onClick={() => setShowDate(true)} className={chipClass(false)}>
                   + Due date
