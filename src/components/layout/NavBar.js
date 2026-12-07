@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { HomeIcon, CalendarIcon, TodoIcon, CartIcon, DigestIcon } from './NavIcons';
 
 const NAV_ITEMS = [
-  { label: 'Home',     path: '/',         icon: '🏠' },
-  { label: 'Calendar', path: '/calendar', icon: '📅' },
-  { label: 'To-dos',   path: '/todos',    icon: '✅' },
-  { label: 'Grocery',  path: '/grocery',  icon: '🛒' },
-  { label: 'Digest',   path: '/digest',   icon: '📰' },
+  { label: 'Home',     path: '/',         Icon: HomeIcon },
+  { label: 'Calendar', path: '/calendar', Icon: CalendarIcon },
+  { label: 'To-dos',   path: '/todos',    Icon: TodoIcon },
+  { label: 'Grocery',  path: '/grocery',  Icon: CartIcon },
+  { label: 'Digest',   path: '/digest',   Icon: DigestIcon },
 ];
 
 export default function NavBar({ user, onSignOut }) {
@@ -25,6 +26,7 @@ export default function NavBar({ user, onSignOut }) {
               <Link
                 key={item.path}
                 to={item.path}
+                aria-current={isActive(item.path) ? 'page' : undefined}
                 className={`hidden md:block px-3 py-1.5 rounded text-sm font-medium whitespace-nowrap transition-colors ${
                   isActive(item.path)
                     ? 'bg-blue-600 text-white'
@@ -39,8 +41,9 @@ export default function NavBar({ user, onSignOut }) {
           <div className="relative">
             <button
               onClick={() => setMenuOpen((o) => !o)}
-              className="flex items-center gap-2 py-1"
+              className="flex items-center gap-2 p-1.5 -m-1.5"
               aria-label="Account menu"
+              aria-expanded={menuOpen}
             >
               {user.picture
                 ? <img src={user.picture} alt="" className="w-8 h-8 rounded-full" referrerPolicy="no-referrer" />
@@ -67,17 +70,18 @@ export default function NavBar({ user, onSignOut }) {
         </div>
       </nav>
 
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-gray-900 border-t border-gray-800 pb-[env(safe-area-inset-bottom)]">
+      <nav aria-label="Main" className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-gray-900 border-t border-gray-800 pb-[env(safe-area-inset-bottom)]">
         <div className="grid grid-cols-5">
           {NAV_ITEMS.map((item) => (
             <Link
               key={item.path}
               to={item.path}
-              className={`flex flex-col items-center justify-center gap-0.5 h-16 text-xs font-medium transition-colors ${
-                isActive(item.path) ? 'text-blue-400' : 'text-gray-500 active:text-gray-300'
+              aria-current={isActive(item.path) ? 'page' : undefined}
+              className={`flex flex-col items-center justify-center gap-1 h-16 text-[11px] font-medium transition-colors ${
+                isActive(item.path) ? 'text-blue-400' : 'text-gray-400 active:text-gray-200'
               }`}
             >
-              <span className="text-xl leading-none" aria-hidden="true">{item.icon}</span>
+              <item.Icon filled={isActive(item.path)} />
               {item.label}
             </Link>
           ))}

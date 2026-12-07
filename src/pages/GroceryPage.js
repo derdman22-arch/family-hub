@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { useGrocery } from '../hooks/useGrocery';
 import { fetchGroceryListItems } from '../services/groceryService';
 import { GROCERY_GROUPS, byGroup } from '../utils/groceryGroups';
+import {
+  PageHeader, Button, inputClass, EmptyState, ErrorNote, SkeletonRows,
+} from '../components/ui';
 
 function firstName(name) {
   return (name || 'Someone').split(' ')[0];
@@ -72,54 +75,39 @@ export default function GroceryPage({ me }) {
   return (
     <div className="min-h-screen bg-gray-950 text-white">
       <div className="max-w-3xl mx-auto px-4 py-5">
-        <div className="flex items-center justify-between gap-3 mb-3">
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold">Grocery list</h1>
-            {current && (
-              <p className="text-xs text-gray-500">
-                Started {formatDay(current.createdAt)} by {firstName(current.createdBy.name)}
-              </p>
-            )}
-          </div>
-          <button
-            onClick={handleNewList}
-            disabled={starting || loading}
-            className="shrink-0 px-3 py-1.5 rounded-lg text-sm border border-gray-700 text-gray-300 hover:text-white hover:bg-gray-800 disabled:opacity-40"
-          >
-            + New list
-          </button>
-        </div>
+        <PageHeader
+          title="Grocery list"
+          subtitle={current && `Started ${formatDay(current.createdAt)} by ${firstName(current.createdBy.name)}`}
+          action={(
+            <Button variant="secondary" size="sm" onClick={handleNewList} disabled={starting || loading}>
+              + New list
+            </Button>
+          )}
+        />
 
         <form onSubmit={handleAdd} className="flex gap-2 mb-4">
           <input
-            className="flex-1 min-w-0 bg-gray-900 border border-gray-700 text-white rounded-xl px-4 py-3 focus:outline-none focus:border-blue-500 placeholder-gray-500"
+            className={inputClass}
+            aria-label="New grocery item"
             placeholder="Add an item…"
             value={text}
             onChange={(e) => setText(e.target.value)}
             enterKeyHint="enter"
           />
-          <button
-            type="submit"
-            disabled={!text.trim()}
-            className="shrink-0 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-medium px-4 rounded-xl"
-          >
-            Add
-          </button>
+          <Button type="submit" disabled={!text.trim()} className="shrink-0">Add</Button>
         </form>
-        {(addError || error) && <p className="text-red-400 text-sm mb-3">{addError || error}</p>}
+        <ErrorNote>{addError || error}</ErrorNote>
 
         {!loading && suggestions.length > 0 && (
           <Suggestions suggestions={suggestions} onAdd={addSuggestion} onSkip={skipSuggestion} />
         )}
 
         {loading ? (
-          <div className="space-y-2">
-            {[...Array(4)].map((_, i) => <div key={i} className="h-12 bg-gray-900 rounded-xl animate-pulse" />)}
-          </div>
+          <SkeletonRows rows={4} height="h-12" />
         ) : (
           <>
             {toBuy.length === 0 && (
-              <p className="text-gray-500 text-sm text-center py-8">The list is empty 🛒</p>
+              <EmptyState icon="🛒" title="The list is empty">Add what you need above. Items sort into store sections on their own.</EmptyState>
             )}
             {toBuy.length > 0 && (
               <div className="space-y-4">
@@ -128,7 +116,7 @@ export default function GroceryPage({ me }) {
                     <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1.5 px-1">
                       <span aria-hidden="true">{group.icon}</span>
                       {group.label}
-                      <span className="text-gray-600 font-normal">{groupItems.length}</span>
+                      <span className="text-gray-500 font-normal">{groupItems.length}</span>
                     </h2>
                     <ul className="bg-gray-900 border border-gray-800 rounded-xl divide-y divide-gray-800 overflow-hidden">
                       {groupItems.map((item) => (
@@ -143,8 +131,8 @@ export default function GroceryPage({ me }) {
             {checked.length > 0 && (
               <div className="mt-6">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm text-gray-500">In the cart ({checked.length})</span>
-                  <button onClick={clearChecked} className="text-sm text-blue-400 hover:text-blue-300">
+                  <span className="text-sm text-gray-400">In the cart ({checked.length})</span>
+                  <button onClick={clearChecked} className="-my-2 -mr-2 px-2 py-2 text-sm font-medium text-blue-400 hover:text-blue-300">
                     Clear
                   </button>
                 </div>
@@ -192,7 +180,7 @@ function Suggestions({ suggestions, onAdd, onSkip }) {
             </button>
             <button
               onClick={() => onSkip(s)}
-              className="px-2.5 text-gray-600 hover:text-red-400 border-l border-gray-800"
+              className="px-2.5 text-gray-500 hover:text-red-400 border-l border-gray-800"
               aria-label={`Skip ${s.text} for now`}
             >
               ✕
@@ -200,7 +188,7 @@ function Suggestions({ suggestions, onAdd, onSkip }) {
           </li>
         ))}
       </ul>
-      <p className="text-xs text-gray-600 mt-1.5 px-1">Based on how often you buy them. The number is days since last bought.</p>
+      <p className="text-xs text-gray-500 mt-1.5 px-1">Based on how often you buy them. The number is days since last bought.</p>
     </section>
   );
 }
@@ -210,7 +198,7 @@ function PastLists({ lists }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="mt-8">
-      <button onClick={() => setOpen((o) => !o)} className="text-sm text-gray-500 hover:text-gray-300 mb-2">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="-ml-1 px-1 py-2 text-sm text-gray-400 hover:text-gray-200 mb-1">
         {open ? '▾' : '▸'} Past lists ({lists.length})
       </button>
       {open && (
@@ -275,13 +263,13 @@ function GroceryRow({ item, onToggle, onRemove, onGroup }) {
   const group = GROCERY_GROUPS.find((g) => g.key === item.group) || GROCERY_GROUPS[GROCERY_GROUPS.length - 1];
   return (
     <li className="flex items-center">
-      <button onClick={() => onToggle(item)} className="flex-1 min-w-0 flex items-center gap-3 pl-4 pr-2 py-3.5 text-left">
+      <button onClick={() => onToggle(item)} aria-pressed={!!item.checked} className="flex-1 min-w-0 flex items-center gap-3 pl-4 pr-2 py-3.5 text-left">
         <span
           className={`w-6 h-6 shrink-0 rounded-md border-2 flex items-center justify-center ${
             item.checked ? 'bg-green-600 border-green-600 text-white' : 'border-gray-600'
           }`}
         >
-          {item.checked && <span className="text-xs leading-none">✓</span>}
+          {item.checked && <svg viewBox="0 0 20 20" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true"><path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" /></svg>}
         </span>
         <span className="min-w-0">
           <span className={`block break-words ${item.checked ? 'text-gray-500 line-through' : 'text-gray-100'}`}>
@@ -306,7 +294,7 @@ function GroceryRow({ item, onToggle, onRemove, onGroup }) {
       </label>
       <button
         onClick={() => onRemove(item._id)}
-        className="px-4 py-3.5 text-gray-600 hover:text-red-400"
+        className="px-4 py-3.5 text-gray-500 hover:text-red-400"
         aria-label={`Remove ${item.text}`}
       >
         ✕
