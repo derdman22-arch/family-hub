@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { fetchDigest, fetchWeather, fetchSports, fetchWatchList, addWatch, removeWatch } from '../services/digestService';
+import { fetchDigest, fetchWeather, fetchSports, fetchWatchList, addWatch, removeWatch, fetchRunStatus, runDigestNow } from '../services/digestService';
 import { fetchEvents } from '../services/calendarService';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { toDateStr, addDays } from '../utils/dates';
@@ -226,6 +226,68 @@ function WatchList({ watch, setWatch, matches, todayKey }) {
   );
 }
 
+// ── Run now ──────────────────────────────────────────────────────────────────
+
+const RUN_WAIT_MS = 30 * 60 * 1000; // stop showing "in progress" after this
+
+function RunNow({ digest, onRefresh }) {
+  const [status, setStatus] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => { fetchRunStatus().then(setStatus).catch(() => setStatus(null)); }, []);
+
+  const startedAt = status?.lastRunAt ? new Date(status.lastRunAt) : null;
+  const updatedAt = digest?.updatedAt ? new Date(digest.updatedAt) : null;
+  const running = startedAt && Date.now() - startedAt < RUN_WAIT_MS && !(updatedAt && updatedAt > startedAt);
+
+  // While a run is going, check for the new digest every minute
+  useEffect(() => {
+    if (!running) return undefined;
+    const t = setInterval(onRefresh, 60 * 1000);
+    return () => clearInterval(t);
+  }, [running, onRefresh]);
+
+  if (!status?.available) return null;
+
+  async function handleRun() {
+    setBusy(true);
+    setError(null);
+    try {
+      setStatus(await runDigestNow());
+    } catch (err) {
+      setError(err.message);
+      fetchRunStatus().then(setStatus).catch(() => {});
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (running) {
+    return (
+      <div className="mb-5 flex items-center gap-3 rounded-2xl bg-blue-950/40 border border-blue-900/60 px-4 py-3">
+        <span className="w-4 h-4 shrink-0 rounded-full border-2 border-blue-400 border-t-transparent animate-spin" />
+        <p className="text-sm text-blue-100">
+          Gathering the latest St. Pete news{status.lastRunBy ? ` (started by ${status.lastRunBy})` : ''}. It usually takes about 10 minutes, and this page updates on its own.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mb-5 flex items-center justify-between gap-3 px-1">
+      <p className="text-xs text-gray-500">
+        {updatedAt ? `Updated ${fmt(updatedAt, { weekday: 'short' })} ${timeOf(updatedAt)}` : 'No digest yet'}
+        {error && <span className="block text-red-400 mt-0.5">{error}</span>}
+      </p>
+      <button onClick={handleRun} disabled={busy}
+        className="shrink-0 inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-gray-800 text-gray-200 active:bg-gray-700 disabled:opacity-50">
+        <span aria-hidden>↻</span>{busy ? 'Starting…' : 'Run digest now'}
+      </button>
+    </div>
+  );
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function DigestPage() {
@@ -286,6 +348,8 @@ export default function DigestPage() {
       </header>
 
       <JumpBar links={links} />
+
+      <RunNow digest={digest} onRefresh={load} />
 
       {error && <p className="mb-4 text-sm text-red-400">{error}</p>}
 

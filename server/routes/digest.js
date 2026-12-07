@@ -190,6 +190,70 @@ router.get('/', requireAuth, async (req, res) => {
   }
 });
 
+// ── Run now (signed-in family members) ───────────────────────────────────────
+// The morning task can also be started from the app. The task has an API
+// trigger in Claude Code; its fire URL and token live in DIGEST_RUN_URL and
+// DIGEST_RUN_TOKEN on the server and never reach the browser. One run per
+// 20 minutes: a run takes several minutes and each one uses Claude usage.
+
+const RUN_COOLDOWN_MS = 20 * 60 * 1000;
+let lastRun = null; // { at: Date, by: name }
+
+function runConfig() {
+  const url = process.env.DIGEST_RUN_URL;
+  const token = process.env.DIGEST_RUN_TOKEN;
+  if (!url || !token) return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || u.hostname !== 'api.anthropic.com') return null;
+  } catch {
+    return null;
+  }
+  return { url, token };
+}
+
+const runStatus = () => ({
+  available: Boolean(runConfig()),
+  lastRunAt: lastRun?.at || null,
+  lastRunBy: lastRun?.by || null,
+  nextRunAllowedAt: lastRun ? new Date(lastRun.at.getTime() + RUN_COOLDOWN_MS) : null,
+});
+
+router.get('/run', requireAuth, (req, res) => res.json(runStatus()));
+
+router.post('/run', requireAuth, async (req, res) => {
+  const cfg = runConfig();
+  if (!cfg) return res.status(503).json({ error: 'Running the digest from the app isn\'t set up yet' });
+  if (lastRun && Date.now() - lastRun.at.getTime() < RUN_COOLDOWN_MS) {
+    return res.status(429).json({ error: 'The digest was just started. Give it a few minutes.', ...runStatus() });
+  }
+  const startedAt = new Date();
+  try {
+    const resp = await fetch(cfg.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'anthropic-version': '2026-10-21',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ text: 'Run requested from the Family Hub app. Do the normal morning digest for today.' }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      console.error('digest run failed', resp.status, data?.error?.type);
+      const msg = resp.status === 429 ? 'Too many runs this hour. Try again later.' : `Couldn't start the digest (${resp.status})`;
+      return res.status(502).json({ error: msg });
+    }
+    const who = await User.findById(req.user.userId, 'name').lean().catch(() => null);
+    lastRun = { at: startedAt, by: who?.name || null };
+    res.status(202).json(runStatus());
+  } catch (err) {
+    console.error('digest run failed', err.message);
+    res.status(502).json({ error: 'Couldn\'t reach Claude to start the digest' });
+  }
+});
+
 // ── Watch list (signed-in family members) ────────────────────────────────────
 
 const watchJson = (w) => ({ id: w._id, text: w.text, addedBy: w.createdBy?.username || null, lastMatchAt: w.lastMatchAt });
