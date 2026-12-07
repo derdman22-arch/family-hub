@@ -18,17 +18,94 @@ function toDateStr(date) {
   return `${y}-${m}-${d}`;
 }
 
-function eventDateStr(ev) {
-  if (ev.start.date) return ev.start.date;
-  const d = new Date(ev.start.dateTime);
-  return toDateStr(d);
+// First and last calendar day an event touches, as "YYYY-MM-DD" (inclusive)
+function eventStartKey(ev) {
+  return ev.start.date || toDateStr(new Date(ev.start.dateTime));
+}
+
+function eventEndKey(ev) {
+  // All-day end.date is exclusive; a timed event ending exactly at midnight
+  // doesn't touch the next day either
+  if (ev.start.date) return shiftDateStr(ev.end.date, -1);
+  return toDateStr(new Date(new Date(ev.end.dateTime).getTime() - 1));
+}
+
+function isMultiDay(ev) {
+  return eventEndKey(ev) > eventStartKey(ev);
+}
+
+// Drawn as a bar across days: a multi-day all-day event, or a timed one that
+// lasts 24 hours or more. A shorter overnight event stays a card on each day.
+function isSpanning(ev) {
+  if (!isMultiDay(ev)) return false;
+  return !!ev.start.date || new Date(ev.end.dateTime) - new Date(ev.start.dateTime) >= 86400000;
+}
+
+// What to show in the time slot of an event on a given day
+function timeLabelOn(ev, dateStr) {
+  if (isSpanning(ev)) return spanLabel(ev, dateStr);
+  if (ev.start.dateTime && dateStr > eventStartKey(ev)) {
+    return `Until ${new Date(ev.end.dateTime).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`;
+  }
+  return formatEventTime(ev);
+}
+
+function daysBetween(fromKey, toKey) {
+  return Math.round((new Date(toKey + 'T12:00:00') - new Date(fromKey + 'T12:00:00')) / 86400000);
+}
+
+// "Day 2 of 3" for an event that spans several days
+function spanLabel(ev, dateStr) {
+  const total = daysBetween(eventStartKey(ev), eventEndKey(ev)) + 1;
+  return `Day ${daysBetween(eventStartKey(ev), dateStr) + 1} of ${total}`;
 }
 
 function eventsForDay(events, date) {
   const dateStr = toDateStr(date);
-  return events.filter(ev => (ev.start.date
-    ? ev.start.date <= dateStr && dateStr < ev.end.date // end.date is exclusive
-    : eventDateStr(ev) === dateStr));
+  return events.filter(ev => eventStartKey(ev) <= dateStr && dateStr <= eventEndKey(ev));
+}
+
+// Multi-day events first (they read as banners), then all-day, then by start time
+function sortDayEvents(list) {
+  return [...list].sort((a, b) => (isSpanning(b) - isSpanning(a))
+    || (!!b.start.date - !!a.start.date)
+    || (a.start.dateTime || a.start.date).localeCompare(b.start.dateTime || b.start.date));
+}
+
+// Bars for multi-day events within one week row: each gets the first free lane
+// so overlapping trips stack instead of colliding.
+function weekSpans(events, weekDays) {
+  const first = toDateStr(weekDays[0]);
+  const last = toDateStr(weekDays[weekDays.length - 1]);
+  const lanes = [];
+  return events
+    .filter((ev) => isSpanning(ev) && eventStartKey(ev) <= last && eventEndKey(ev) >= first)
+    .sort((a, b) => eventStartKey(a).localeCompare(eventStartKey(b)) || eventEndKey(b).localeCompare(eventEndKey(a)))
+    .map((ev) => {
+      const from = eventStartKey(ev) < first ? first : eventStartKey(ev);
+      const to = eventEndKey(ev) > last ? last : eventEndKey(ev);
+      const col = daysBetween(first, from);
+      const span = daysBetween(from, to) + 1;
+      let lane = lanes.findIndex((end) => end < col);
+      if (lane === -1) lane = lanes.length;
+      lanes[lane] = col + span - 1;
+      return { ev, col, span, lane, startsHere: from === eventStartKey(ev), endsHere: to === eventEndKey(ev) };
+    });
+}
+
+// Free map links: no API key, no account. Google's URL opens the Google Maps
+// app on iPhone when it's installed; Apple Maps is built in.
+function googleMapsUrl(location) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`;
+}
+
+function appleMapsUrl(location) {
+  return `https://maps.apple.com/?q=${encodeURIComponent(location)}`;
+}
+
+// A location that's already a link (e.g. a video call) is opened as-is
+function locationUrl(location) {
+  return /^https?:\/\//i.test(location.trim()) ? location.trim() : null;
 }
 
 function formatEventTime(ev) {
@@ -69,6 +146,10 @@ function formatDateRange(ev) {
   }
   const start = new Date(ev.start.dateTime);
   const end = new Date(ev.end.dateTime);
+  if (isMultiDay(ev)) {
+    const at = (d) => `${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`;
+    return { date: `${at(start)} –`, time: at(end) };
+  }
   return {
     date: start.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
     time: `${start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })} – ${end.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`,
@@ -109,7 +190,8 @@ function toTimeStr(date) {
 
 // Form values for an existing event (edit) or a blank one (add)
 function formDefaults(event, defaultDate) {
-  const blank = { title: '', date: defaultDate || todayStr(), allDay: false, startTime: '09:00', endTime: '10:00', allDaySpan: 1, location: '', description: '' };
+  const day = defaultDate || todayStr();
+  const blank = { title: '', date: day, endDate: day, allDay: false, startTime: '09:00', endTime: '10:00', location: '', description: '' };
   if (!event) return blank;
   const base = {
     ...blank,
@@ -118,15 +200,16 @@ function formDefaults(event, defaultDate) {
     description: event.description ? stripHtml(event.description) : '',
   };
   if (event.start.date) {
-    const days = (new Date(event.end.date + 'T12:00:00') - new Date(event.start.date + 'T12:00:00')) / 86400000;
-    return { ...base, date: event.start.date, allDay: true, allDaySpan: Math.max(1, Math.round(days)) };
+    return { ...base, date: event.start.date, endDate: eventEndKey(event), allDay: true };
   }
   const start = new Date(event.start.dateTime);
+  const end = new Date(event.end.dateTime);
   return {
     ...base,
     date: toDateStr(start),
+    endDate: toDateStr(end),
     startTime: toTimeStr(start),
-    endTime: toTimeStr(new Date(event.end.dateTime)),
+    endTime: toTimeStr(end),
   };
 }
 
@@ -136,6 +219,7 @@ function EventFormModal({ event, defaultDate, onClose, onSave }) {
   const [defaults] = useState(() => formDefaults(event, defaultDate));
   const [title, setTitle] = useState(defaults.title);
   const [date, setDate] = useState(defaults.date);
+  const [endDate, setEndDate] = useState(defaults.endDate);
   const [allDay, setAllDay] = useState(defaults.allDay);
   const [startTime, setStartTime] = useState(defaults.startTime);
   const [endTime, setEndTime] = useState(defaults.endTime);
@@ -150,14 +234,28 @@ function EventFormModal({ event, defaultDate, onClose, onSave }) {
     return () => document.removeEventListener('keydown', handler);
   }, [onClose]);
 
+  // Moving the start keeps the event's length, the way Google Calendar does
+  function changeStartDate(value) {
+    if (!value) { setDate(value); return; }
+    const length = date && endDate ? Math.max(0, daysBetween(date, endDate)) : 0;
+    setDate(value);
+    setEndDate(shiftDateStr(value, length));
+  }
+
+  const spanDays = date && endDate && endDate >= date ? daysBetween(date, endDate) + 1 : 1;
+
   async function handleSubmit(e) {
     e.preventDefault();
     if (!title.trim()) return;
 
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-    // An end time at or before the start means the event runs past midnight
-    const endDate = endTime <= startTime ? shiftDateStr(date, 1) : date;
+    if (endDate < date) {
+      setError('The end date is before the start date.');
+      return;
+    }
+    // Same day with an end time at or before the start: it runs past midnight
+    const timedEndDate = endDate === date && endTime <= startTime ? shiftDateStr(date, 1) : endDate;
 
     const body = {
       summary: title.trim(),
@@ -165,10 +263,11 @@ function EventFormModal({ event, defaultDate, onClose, onSave }) {
       location: location.trim(),
       description: description.trim(),
       ...(allDay
-        ? { start: { date }, end: { date: shiftDateStr(date, defaults.allDaySpan) } }
+        // Google's all-day end date is exclusive: the day after the last day
+        ? { start: { date }, end: { date: shiftDateStr(endDate, 1) } }
         : {
             start: { dateTime: `${date}T${startTime}:00`, timeZone },
-            end: { dateTime: `${endDate}T${endTime}:00`, timeZone },
+            end: { dateTime: `${timedEndDate}T${endTime}:00`, timeZone },
           }),
     };
 
@@ -216,57 +315,83 @@ function EventFormModal({ event, defaultDate, onClose, onSave }) {
             autoFocus
           />
 
-          <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2 text-sm text-gray-400 cursor-pointer w-fit">
             <input
-              type="date"
-              className={inputClass}
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              required
+              type="checkbox"
+              checked={allDay}
+              onChange={(e) => setAllDay(e.target.checked)}
+              className="accent-blue-500"
             />
-            <label className="flex items-center gap-2 text-sm text-gray-400 whitespace-nowrap cursor-pointer">
-              <input
-                type="checkbox"
-                checked={allDay}
-                onChange={(e) => setAllDay(e.target.checked)}
-                className="accent-blue-500"
-              />
-              All day
-            </label>
-          </div>
+            All day
+          </label>
 
-          {!allDay && (
-            <div className="flex gap-3">
-              <div className="flex-1">
-                <label className="block text-xs text-gray-500 mb-1">Start</label>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs text-gray-500 mb-1">Starts</label>
+              <div className="flex gap-2">
                 <input
-                  type="time"
+                  type="date"
                   className={inputClass}
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
+                  value={date}
+                  onChange={(e) => changeStartDate(e.target.value)}
                   required
                 />
-              </div>
-              <div className="flex-1">
-                <label className="block text-xs text-gray-500 mb-1">End</label>
-                <input
-                  type="time"
-                  className={inputClass}
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  required
-                />
+                {!allDay && (
+                  <input
+                    type="time"
+                    className={`${inputClass} max-w-[9rem]`}
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    required
+                  />
+                )}
               </div>
             </div>
-          )}
+            <div>
+              <label className="block text-xs text-gray-500 mb-1">Ends</label>
+              <div className="flex gap-2">
+                <input
+                  type="date"
+                  className={inputClass}
+                  value={endDate}
+                  min={date}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  required
+                />
+                {!allDay && (
+                  <input
+                    type="time"
+                    className={`${inputClass} max-w-[9rem]`}
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    required
+                  />
+                )}
+              </div>
+            </div>
+            {spanDays > 1 && (
+              <p className="text-xs text-blue-300">{spanDays} days</p>
+            )}
+          </div>
 
-          <input
-            className={inputClass}
-            placeholder="Location (optional)"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-          />
-
+          <div className="relative">
+            <input
+              className={`${inputClass} pr-24`}
+              placeholder="Location (optional)"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+            />
+            {location.trim() && (
+              <a
+                href={locationUrl(location) || googleMapsUrl(location.trim())}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-blue-400 hover:text-blue-300 px-2 py-1"
+              >
+                {locationUrl(location) ? 'Open ↗' : 'Check map ↗'}
+              </a>
+            )}
+          </div>
           <textarea
             className={`${inputClass} resize-none h-20`}
             placeholder="Description (optional)"
@@ -367,7 +492,24 @@ function EventDetailModal({ event, onClose, onEdit, onDelete }) {
           {event.location && (
             <div className="flex gap-3">
               <span className="text-gray-500 text-sm w-4 mt-0.5">📍</span>
-              <p className="text-gray-300 text-sm">{event.location}</p>
+              <div className="min-w-0">
+                <a
+                  href={locationUrl(event.location) || googleMapsUrl(event.location)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-400 hover:text-blue-300 text-sm break-words transition-colors"
+                >
+                  {event.location}
+                </a>
+                {!locationUrl(event.location) && (
+                  <p className="text-xs text-gray-500 mt-1">
+                    Open in{' '}
+                    <a href={googleMapsUrl(event.location)} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white underline underline-offset-2">Google Maps</a>
+                    {' · '}
+                    <a href={appleMapsUrl(event.location)} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white underline underline-offset-2">Apple Maps</a>
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
@@ -546,7 +688,9 @@ function WeekSummaryWidget({ events, weekStart, loading, onSelectEvent }) {
                     {start.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                   </span>
                   <span className="text-gray-300 truncate flex-1">{ev.summary || '(No title)'}</span>
-                  {ev.start.dateTime && (
+                  {isSpanning(ev) ? (
+                    <span className="text-blue-400/70 text-xs shrink-0">{daysBetween(eventStartKey(ev), eventEndKey(ev)) + 1} days</span>
+                  ) : ev.start.dateTime && (
                     <span className="text-gray-600 text-xs shrink-0">{formatEventTime(ev)}</span>
                   )}
                 </button>
@@ -561,8 +705,8 @@ function WeekSummaryWidget({ events, weekStart, loading, onSelectEvent }) {
 
 // ─── Week View ────────────────────────────────────────────────────────────────
 
-function EventCard({ event, onSelect }) {
-  const isAllDay = !!event.start.date;
+function EventCard({ event, dateStr, onSelect }) {
+  const isAllDay = !!event.start.date || isSpanning(event);
   return (
     <button
       onClick={() => onSelect(event)}
@@ -574,7 +718,7 @@ function EventCard({ event, onSelect }) {
     >
       <div className="font-medium truncate">{event.summary || '(No title)'}</div>
       <div className={`mt-0.5 ${isAllDay ? 'text-blue-400/70' : 'text-gray-500'}`}>
-        {formatEventTime(event)}
+        {timeLabelOn(event, dateStr)}
       </div>
     </button>
   );
@@ -583,6 +727,7 @@ function EventCard({ event, onSelect }) {
 function WeekView({ events, weekStart, loading, onSelectEvent }) {
   const days = getWeekDays(weekStart);
   const todayStr = toDateStr(new Date());
+  const spans = loading ? [] : weekSpans(events, days);
 
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
@@ -610,34 +755,23 @@ function WeekView({ events, weekStart, loading, onSelectEvent }) {
               {!loading && dayEvents.length === 0 && (
                 <div className="text-xs text-gray-600 pl-9">No events</div>
               )}
-              {!loading && dayEvents.map((ev, j) => (
-                <EventCard key={j} event={ev} onSelect={onSelectEvent} />
+              {!loading && sortDayEvents(dayEvents).map((ev, j) => (
+                <EventCard key={j} event={ev} dateStr={toDateStr(day)} onSelect={onSelectEvent} />
               ))}
             </div>
           );
         })}
       </div>
 
-      {/* Day columns */}
+      {/* Desktop: day headers, a lane of multi-day bars, then day columns */}
       <div className="hidden md:block overflow-x-auto">
-        <div className="grid grid-cols-7 divide-x divide-gray-800 min-w-[600px] min-h-[360px]">
-          {days.map((day, i) => {
-            const isToday = toDateStr(day) === todayStr;
-            const dayEvents = loading ? [] : eventsForDay(events, day);
-
-            return (
-              <div key={i} className={isToday ? 'bg-blue-950/20' : ''}>
-                {/* Column header */}
-                <div
-                  className={`px-2 py-3 text-center border-b border-gray-800 ${
-                    isToday ? 'bg-blue-950/30' : ''
-                  }`}
-                >
-                  <div
-                    className={`text-xs font-medium mb-1 ${
-                      isToday ? 'text-blue-400' : 'text-gray-500'
-                    }`}
-                  >
+        <div className="min-w-[600px]">
+          <div className="grid grid-cols-7 divide-x divide-gray-800 border-b border-gray-800">
+            {days.map((day, i) => {
+              const isToday = toDateStr(day) === todayStr;
+              return (
+                <div key={i} className={`px-2 py-3 text-center ${isToday ? 'bg-blue-950/30' : ''}`}>
+                  <div className={`text-xs font-medium mb-1 ${isToday ? 'text-blue-400' : 'text-gray-500'}`}>
                     {DAY_NAMES[i]}
                   </div>
                   <div
@@ -648,30 +782,79 @@ function WeekView({ events, weekStart, loading, onSelectEvent }) {
                     {day.getDate()}
                   </div>
                 </div>
+              );
+            })}
+          </div>
 
-                {/* Events */}
-                <div className="p-2">
+          {spans.length > 0 && (
+            <div className="grid grid-cols-7 gap-y-1 px-1 py-2 border-b border-gray-800">
+              {spans.map(({ ev, col, span, lane, startsHere, endsHere }) => (
+                <SpanBar
+                  key={ev.id}
+                  ev={ev}
+                  startsHere={startsHere}
+                  endsHere={endsHere}
+                  style={{ gridColumn: `${col + 1} / span ${span}`, gridRow: lane + 1 }}
+                  className="block text-xs px-2 py-1.5 mx-1"
+                  onSelect={onSelectEvent}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="grid grid-cols-7 divide-x divide-gray-800 min-h-[320px]">
+            {days.map((day, i) => {
+              const isToday = toDateStr(day) === todayStr;
+              const dayEvents = loading ? [] : sortDayEvents(eventsForDay(events, day).filter((ev) => !isSpanning(ev)));
+              return (
+                <div key={i} className={`p-2 ${isToday ? 'bg-blue-950/20' : ''}`}>
                   {loading && (
                     <div className={`h-9 bg-gray-800/50 rounded-lg animate-pulse ${i % 3 !== 0 ? 'opacity-0' : ''}`} />
                   )}
-                  {!loading && dayEvents.map((ev, j) => (
-                    <EventCard key={j} event={ev} onSelect={onSelectEvent} />
+                  {dayEvents.map((ev, j) => (
+                    <EventCard key={j} event={ev} dateStr={toDateStr(day)} onSelect={onSelectEvent} />
                   ))}
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
+// A multi-day event drawn across the days it covers. Square ends mean it
+// carries on into the previous/next week.
+function SpanBar({ ev, startsHere, endsHere, style, className, onSelect, compact }) {
+  const shape = `${startsHere ? 'rounded-l-md' : 'rounded-l-none'} ${endsHere ? 'rounded-r-md' : 'rounded-r-none'}`;
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      style={style}
+      onClick={(e) => { e.stopPropagation(); onSelect(ev); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); onSelect(ev); } }}
+      title={ev.summary || '(No title)'}
+      aria-label={ev.summary || '(No title)'}
+      className={`relative z-10 truncate cursor-pointer bg-blue-600/80 hover:bg-blue-500 text-white font-medium transition-colors ${shape} ${className}`}
+    >
+      {!compact && (
+        <>
+          {!startsHere && <span className="mr-1 opacity-70">←</span>}
+          {ev.summary || '(No title)'}
+          {ev.location && <span className="ml-1.5 font-normal opacity-70">· {ev.location}</span>}
+        </>
+      )}
+    </span>
+  );
+}
+
 // ─── Day View ─────────────────────────────────────────────────────────────────
 
 function DayView({ events, day, loading, onSelectEvent }) {
-  const dayEvents = eventsForDay(events, day)
-    .sort((a, b) => (a.start.dateTime || '').localeCompare(b.start.dateTime || ''));
+  const dayKey = toDateStr(day);
+  const dayEvents = sortDayEvents(eventsForDay(events, day));
 
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
@@ -691,15 +874,17 @@ function DayView({ events, day, loading, onSelectEvent }) {
                 onClick={() => onSelectEvent(ev)}
                 className="w-full flex gap-4 px-4 py-3.5 text-left hover:bg-gray-800/50 transition-colors"
               >
-                <span className={`w-20 shrink-0 text-sm ${ev.start.date ? 'text-blue-300' : 'text-gray-400'}`}>
-                  {formatEventTime(ev)}
+                <span className={`w-20 shrink-0 text-sm ${ev.start.date || isSpanning(ev) ? 'text-blue-300' : 'text-gray-400'}`}>
+                  {timeLabelOn(ev, dayKey)}
                 </span>
                 <span className="flex-1 min-w-0">
                   <span className="block text-gray-100 font-medium truncate">{ev.summary || '(No title)'}</span>
-                  {ev.start.dateTime && (
-                    <span className="block text-xs text-gray-500">
-                      until {new Date(ev.end.dateTime).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
-                      {ev.location && ` · ${ev.location}`}
+                  {(ev.start.dateTime || ev.location) && (
+                    <span className="block text-xs text-gray-500 truncate">
+                      {isSpanning(ev)
+                        ? `until ${new Date(eventEndKey(ev) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`
+                        : ev.start.dateTime && `until ${new Date(ev.end.dateTime).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`}
+                      {ev.location && `${ev.start.dateTime || isSpanning(ev) ? ' · ' : ''}📍 ${ev.location}`}
                     </span>
                   )}
                 </span>
@@ -718,6 +903,8 @@ function MonthView({ events, anchor, rangeStart, rangeEnd, loading, onSelectDay,
   const todayStr = toDateStr(new Date());
   const days = [];
   for (let d = new Date(rangeStart); d < rangeEnd; d.setDate(d.getDate() + 1)) days.push(new Date(d));
+  const weeks = [];
+  for (let i = 0; i < days.length; i += 7) weeks.push(days.slice(i, i + 7));
 
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden">
@@ -729,63 +916,112 @@ function MonthView({ events, anchor, rangeStart, rangeEnd, loading, onSelectDay,
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-7">
-        {days.map((day, i) => {
-          const key = toDateStr(day);
-          const inMonth = day.getMonth() === anchor.getMonth();
-          const isToday = key === todayStr;
-          const dayEvents = loading ? [] : eventsForDay(events, day);
-          return (
-            <div
-              key={key}
-              className={`min-h-[56px] md:min-h-[104px] border-gray-800 ${i % 7 ? 'border-l' : ''} ${i >= 7 ? 'border-t' : ''} ${inMonth ? '' : 'bg-gray-950/40'}`}
-            >
-              {/* Tapping a day opens it in Day view */}
-              <button
-                onClick={() => onSelectDay(day)}
-                className="w-full h-full flex flex-col items-center md:items-stretch p-1 md:p-1.5 text-left hover:bg-gray-800/40 transition-colors"
-                aria-label={`${day.toDateString()}: ${dayEvents.length} event${dayEvents.length === 1 ? '' : 's'}`}
-              >
+      {weeks.map((week, w) => {
+        // Each week is one grid: the day buttons fill every row behind, the
+        // multi-day bars sit in their own rows, single-day events go last.
+        const spans = loading ? [] : weekSpans(events, week);
+        const laneCount = spans.reduce((n, s) => Math.max(n, s.lane + 1), 0);
+        const rows = laneCount + 2;
+        const maxSingles = Math.max(1, 3 - laneCount);
+        return (
+          <div
+            key={w}
+            className={`grid grid-cols-7 ${w ? 'border-t border-gray-800' : ''}`}
+            style={{ gridTemplateRows: `repeat(${rows - 1}, auto) 1fr` }}
+          >
+            {week.map((day, i) => {
+              const key = toDateStr(day);
+              const inMonth = day.getMonth() === anchor.getMonth();
+              const isToday = key === todayStr;
+              const all = loading ? [] : eventsForDay(events, day);
+              const singles = sortDayEvents(all.filter((ev) => !isSpanning(ev)));
+              return [
+                // Tapping a day opens it in Day view
+                <button
+                  key={`${key}-bg`}
+                  onClick={() => onSelectDay(day)}
+                  style={{ gridColumn: i + 1, gridRow: `1 / span ${rows}` }}
+                  className={`min-h-[56px] md:min-h-[104px] border-gray-800 ${i ? 'border-l' : ''} ${inMonth ? '' : 'bg-gray-950/40'} hover:bg-gray-800/40 transition-colors`}
+                  aria-label={`${day.toDateString()}: ${all.length} event${all.length === 1 ? '' : 's'}`}
+                />,
                 <span
-                  className={`text-xs md:text-sm font-semibold w-6 h-6 md:w-7 md:h-7 flex items-center justify-center rounded-full ${
-                    isToday ? 'bg-blue-600 text-white' : inMonth ? 'text-gray-200' : 'text-gray-600'
-                  }`}
+                  key={`${key}-num`}
+                  style={{ gridColumn: i + 1, gridRow: 1 }}
+                  className="pointer-events-none flex justify-center md:justify-start p-1 md:p-1.5 pb-0.5"
                 >
-                  {day.getDate()}
-                </span>
-                {/* Phone: dots. Desktop: titles. */}
-                {dayEvents.length > 0 && (
-                  <span className="md:hidden flex gap-0.5 mt-1">
-                    {dayEvents.slice(0, 3).map((ev) => (
-                      <span key={ev.id} className={`w-1.5 h-1.5 rounded-full ${ev.start.date ? 'bg-blue-300' : 'bg-gray-400'}`} />
-                    ))}
+                  <span
+                    className={`text-xs md:text-sm font-semibold w-6 h-6 md:w-7 md:h-7 flex items-center justify-center rounded-full ${
+                      isToday ? 'bg-blue-600 text-white' : inMonth ? 'text-gray-200' : 'text-gray-600'
+                    }`}
+                  >
+                    {day.getDate()}
                   </span>
-                )}
-                <span className="hidden md:block mt-1 space-y-0.5 w-full">
-                  {dayEvents.slice(0, 3).map((ev) => (
-                    <span
-                      key={ev.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={(e) => { e.stopPropagation(); onSelectEvent(ev); }}
-                      onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); onSelectEvent(ev); } }}
-                      className={`block truncate text-xs rounded px-1 py-0.5 ${
-                        ev.start.date ? 'bg-blue-900/40 text-blue-200' : 'text-gray-300 hover:bg-gray-800'
-                      }`}
-                    >
-                      {ev.start.dateTime && <span className="text-gray-500 mr-1">{formatEventTime(ev).replace(':00', '')}</span>}
-                      {ev.summary || '(No title)'}
+                </span>,
+                <span
+                  key={`${key}-ev`}
+                  style={{ gridColumn: i + 1, gridRow: rows }}
+                  className="pointer-events-none px-1 md:px-1.5 pb-1 md:pb-1.5 pt-0.5"
+                >
+                  {/* Phone: dots. Desktop: titles. */}
+                  {singles.length > 0 && (
+                    <span className="md:hidden flex justify-center gap-0.5">
+                      {singles.slice(0, 3).map((ev) => (
+                        <span key={ev.id} className={`w-1.5 h-1.5 rounded-full ${ev.start.date ? 'bg-blue-300' : 'bg-gray-400'}`} />
+                      ))}
                     </span>
-                  ))}
-                  {dayEvents.length > 3 && (
-                    <span className="block text-xs text-gray-500 px-1">+{dayEvents.length - 3} more</span>
                   )}
-                </span>
-              </button>
-            </div>
-          );
-        })}
-      </div>
+                  <span className="hidden md:block space-y-0.5 w-full">
+                    {singles.slice(0, maxSingles).map((ev) => (
+                      <span
+                        key={ev.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => { e.stopPropagation(); onSelectEvent(ev); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); onSelectEvent(ev); } }}
+                        className={`pointer-events-auto cursor-pointer block truncate text-xs rounded px-1 py-0.5 ${
+                          ev.start.date ? 'bg-blue-900/40 text-blue-200' : 'text-gray-300 hover:bg-gray-800'
+                        }`}
+                      >
+                        {ev.start.dateTime && (
+                          <span className="text-gray-500 mr-1">
+                            {key > eventStartKey(ev) ? '↳' : formatEventTime(ev).replace(':00', '')}
+                          </span>
+                        )}
+                        {ev.summary || '(No title)'}
+                      </span>
+                    ))}
+                    {singles.length > maxSingles && (
+                      <span className="block text-xs text-gray-500 px-1">+{singles.length - maxSingles} more</span>
+                    )}
+                  </span>
+                </span>,
+              ];
+            })}
+            {spans.map(({ ev, col, span, lane, startsHere, endsHere }) => [
+              // Phone: a thin bar. Desktop: a labelled bar.
+              <SpanBar
+                key={`${ev.id}-m`}
+                ev={ev}
+                compact
+                startsHere={startsHere}
+                endsHere={endsHere}
+                style={{ gridColumn: `${col + 1} / span ${span}`, gridRow: lane + 2 }}
+                className={`block md:hidden h-1.5 my-0.5 ${startsHere ? 'ml-1' : ''} ${endsHere ? 'mr-1' : ''}`}
+                onSelect={() => onSelectDay(new Date(eventStartKey(ev) < toDateStr(week[0]) ? week[0] : eventStartKey(ev) + 'T12:00:00'))}
+              />,
+              <SpanBar
+                key={`${ev.id}-d`}
+                ev={ev}
+                startsHere={startsHere}
+                endsHere={endsHere}
+                style={{ gridColumn: `${col + 1} / span ${span}`, gridRow: lane + 2 }}
+                className={`hidden md:block text-xs px-1.5 py-0.5 my-px ${startsHere ? 'ml-1.5' : ''} ${endsHere ? 'mr-1.5' : ''}`}
+                onSelect={onSelectEvent}
+              />,
+            ])}
+          </div>
+        );
+      })}
     </div>
   );
 }
