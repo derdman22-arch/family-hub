@@ -11,3 +11,4 @@ export const runDigestNow = () => api('/digest/run', { method: 'POST' });
 export const searchTeams = (q) => api(`/digest/teams/search?q=${encodeURIComponent(q)}`);
 export const followTeam = (league, espnId) => api('/digest/teams', { method: 'POST', body: { league, espnId } });
 export const unfollowTeam = (id) => api(`/digest/teams/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const fetchBoxScore = (league, event) => api(`/digest/sports/boxscore?league=${encodeURIComponent(league)}&event=${encodeURIComponent(event)}`);

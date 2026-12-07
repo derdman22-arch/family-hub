@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { fetchDigest, fetchWeather, fetchSports, fetchWatchList, addWatch, removeWatch, fetchRunStatus, runDigestNow, searchTeams, followTeam, unfollowTeam } from '../services/digestService';
+import { fetchDigest, fetchWeather, fetchSports, fetchWatchList, addWatch, removeWatch, fetchRunStatus, runDigestNow, searchTeams, followTeam, unfollowTeam, fetchBoxScore } from '../services/digestService';
 import { fetchEvents } from '../services/calendarService';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { toDateStr, addDays } from '../utils/dates';
@@ -94,21 +94,105 @@ function Weather({ weather, error }) {
 
 // ── Teams ────────────────────────────────────────────────────────────────────
 
+function BoxScore({ g }) {
+  const [box, setBox] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    fetchBoxScore(g.leagueKey, g.eventId).then(setBox).catch((err) => setError(err.message));
+  }, [g.leagueKey, g.eventId]);
+  if (error) return <p className="px-4 pb-3 text-xs text-gray-400">{error}</p>;
+  if (!box) return <div className="mx-4 mb-3 h-16 rounded-xl bg-gray-800/60 animate-pulse" />;
+  const periods = Math.max(0, ...box.teams.map((t) => t.periods.length));
+  const head = (i) => (box.periodLabel === '' ? i + 1 : periods > 4 && i >= 4 && box.periodLabel === 'Q' ? 'OT' : `${box.periodLabel}${i + 1}`);
+  return (
+    <div className="px-4 pb-3 space-y-3">
+      {periods > 0 && (
+        <div className="overflow-x-auto no-scrollbar rounded-xl bg-gray-950/60 border border-gray-800">
+          <table className="w-full text-xs tabular-nums">
+            <thead>
+              <tr className="text-gray-400">
+                <th className="text-left font-medium px-2.5 py-1.5">{box.status}</th>
+                {Array.from({ length: periods }, (_, i) => <th key={i} className="font-medium px-1.5 py-1.5 text-center">{head(i)}</th>)}
+                <th className="font-semibold px-2.5 py-1.5 text-center text-gray-300">T</th>
+              </tr>
+            </thead>
+            <tbody>
+              {box.teams.map((t) => (
+                <tr key={t.id} className={`border-t border-gray-800 ${t.winner ? 'text-white' : 'text-gray-300'}`}>
+                  <td className="px-2.5 py-1.5"><span className="inline-flex items-center gap-1.5"><TeamLogo logo={t.logo} name={t.abbr} size="w-4 h-4" />{t.abbr}</span></td>
+                  {Array.from({ length: periods }, (_, i) => <td key={i} className="px-1.5 py-1.5 text-center">{t.periods[i] ?? ''}</td>)}
+                  <td className={`px-2.5 py-1.5 text-center ${t.winner ? 'font-bold' : 'font-semibold'}`}>{t.score ?? ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {box.leaders.length > 0 && (
+        <div>
+          <div className="text-[11px] uppercase tracking-wide text-gray-400 mb-1">Leaders</div>
+          <ul className="space-y-1">
+            {box.leaders.map((l, i) => (
+              <li key={i} className="text-xs text-gray-300">
+                <span className="text-gray-500">{l.team} · {l.category}:</span> <span className="text-white">{l.athlete}</span> {l.line}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {box.stats.length > 0 && (
+        <table className="w-full text-xs tabular-nums">
+          <thead>
+            <tr className="text-gray-400">
+              <th className="text-left font-medium py-1">Team stats</th>
+              {box.teams.map((t) => <th key={t.id} className="font-medium py-1 text-right w-16">{t.abbr}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {box.stats.map((st) => (
+              <tr key={st.label} className="border-t border-gray-800/70 text-gray-300">
+                <td className="py-1">{st.label}</td>
+                {st.values.map((v, i) => <td key={i} className="py-1 text-right">{v}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {(g.link || box.link) && (
+        <a href={g.link || box.link} target="_blank" rel="noopener noreferrer" className="inline-block text-xs text-blue-400">Full box score on ESPN ›</a>
+      )}
+    </div>
+  );
+}
+
 function Game({ g }) {
+  const [open, setOpen] = useState(false);
   const when = g.state === 'in' ? 'Live now'
     : `${fmt(new Date(g.date), { weekday: 'short', month: 'short', day: 'numeric' })} · ${timeOf(g.date)}`;
-  return (
-    <li className="flex items-center gap-3 px-4 py-2.5">
+  const hasBox = (g.state === 'post' || g.state === 'in') && g.eventId && g.leagueKey;
+  const row = (
+    <>
       <TeamLogo logo={g.logo} name={g.team} />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 text-left">
         <div className="text-sm text-white truncate"><span className="font-medium">{g.team}</span> {g.home ? 'vs' : '@'} {g.opponent}</div>
-        <div className="text-xs text-gray-500">{when}{g.broadcast ? ` · ${g.broadcast}` : ''}</div>
+        <div className="text-xs text-gray-400">{g.league ? `${g.league} · ` : ''}{when}{g.broadcast ? ` · ${g.broadcast}` : ''}</div>
       </div>
       {g.result && (
         <span className={`text-sm font-semibold tabular-nums ${g.result.startsWith('W') ? 'text-green-400' : g.result.startsWith('L') ? 'text-red-400' : 'text-gray-300'}`}>
           {g.result}
         </span>
       )}
+      {hasBox && <span className={`text-gray-500 text-xs transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden="true">›</span>}
+    </>
+  );
+  if (!hasBox) return <li className="flex items-center gap-3 px-4 py-2.5 min-h-[52px]">{row}</li>;
+  return (
+    <li>
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open}
+        className="w-full flex items-center gap-3 px-4 py-2.5 min-h-[52px] active:bg-gray-800/60">
+        {row}
+      </button>
+      {open && <BoxScore g={g} />}
     </li>
   );
 }
@@ -410,19 +494,20 @@ function RunNow({ digest, onRefresh }) {
 
 const TABS = [
   { key: 'local', label: 'St. Pete', icon: '🌴' },
+  { key: 'sports', label: 'Sports', icon: '🏈' },
   { key: 'tech', label: 'Tech', icon: '🤖' },
   { key: 'reality', label: 'Reality', icon: '🍸' },
 ];
 
 function TabBar({ tab, setTab, counts }) {
   return (
-    <div role="tablist" aria-label="Digest" className="mb-4 grid grid-cols-3 gap-1 p-1 rounded-2xl bg-gray-900 border border-gray-800">
+    <div role="tablist" aria-label="Digest" className="mb-4 grid grid-cols-4 gap-1 p-1 rounded-2xl bg-gray-900 border border-gray-800">
       {TABS.map((t) => (
         <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
-          className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-sm font-medium ${tab === t.key ? 'bg-gray-700 text-white' : 'text-gray-400 active:bg-gray-800'}`}>
-          <span aria-hidden="true">{t.icon}</span>{t.label}
-          {t.key !== 'local' && counts[t.key] > 0 && (
-            <span className={`text-[10px] px-1.5 rounded-full ${tab === t.key ? 'bg-gray-500 text-white' : 'bg-gray-800 text-gray-400'}`}>{counts[t.key]}</span>
+          className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[52px] py-1.5 rounded-xl text-xs font-medium ${tab === t.key ? 'bg-gray-700 text-white' : 'text-gray-400 active:bg-gray-800'}`}>
+          <span className="text-lg leading-none" aria-hidden="true">{t.icon}</span>{t.label}
+          {counts[t.key] > 0 && (
+            <span className={`absolute top-1 right-1.5 text-[10px] leading-4 px-1.5 rounded-full ${tab === t.key ? 'bg-gray-500 text-white' : 'bg-gray-800 text-gray-300'}`}>{counts[t.key]}</span>
           )}
         </button>
       ))}
@@ -430,8 +515,9 @@ function TabBar({ tab, setTab, counts }) {
   );
 }
 
-function AlsoToday({ tech, reality, setTab }) {
-  if (!tech.length && !reality.length) return null;
+function AlsoToday({ tech, reality, sports, setTab }) {
+  const games = (sports?.recent || []).map((g) => ({ title: `${g.team} ${g.result} ${g.home ? 'vs' : '@'} ${g.opponent}` }));
+  if (!tech.length && !reality.length && !games.length) return null;
   const Row = ({ k, icon, label, list }) => list.length > 0 && (
     <button onClick={() => setTab(k)} className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-gray-800/60">
       <span className="text-xl" aria-hidden="true">{icon}</span>
@@ -445,6 +531,7 @@ function AlsoToday({ tech, reality, setTab }) {
   return (
     <Section id="also" title="Also in today's digest" icon="📌">
       <Panel className="overflow-hidden divide-y divide-gray-800">
+        <Row k="sports" icon="🏈" label="Scores" list={games} />
         <Row k="tech" icon="🤖" label="Tech & AI" list={tech} />
         <Row k="reality" icon="🍸" label="Bravo & reality TV" list={reality} />
       </Panel>
@@ -524,7 +611,6 @@ export default function DigestPage() {
     .filter((i) => i.eventDate && (i.eventEndDate || i.eventDate) >= todayKey)
     .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
   const news = rest.filter((i) => !i.eventDate);
-  const hasTeams = Boolean(sports);
 
   const links = [
     { id: 'weather', label: 'Weather' },
@@ -533,7 +619,6 @@ export default function DigestPage() {
     near.length && { id: 'near', label: 'Near home' },
     { id: 'week', label: 'Your week' },
     events.length && { id: 'events', label: 'Around town' },
-    hasTeams && { id: 'teams', label: 'Teams' },
     news.length && { id: 'news', label: 'News' },
   ].filter(Boolean);
 
@@ -541,7 +626,12 @@ export default function DigestPage() {
     <div className="max-w-3xl mx-auto px-4 pt-5 pb-8">
       <PageHeader eyebrow={fmt(new Date(), { weekday: 'long', month: 'long', day: 'numeric' })} title="St. Pete Daily Digest" />
 
-      <TabBar tab={tab} setTab={setTab} counts={{ tech: tech.length, reality: reality.length }} />
+      <TabBar tab={tab} setTab={setTab} counts={{ sports: sports?.recent?.length || 0, tech: tech.length, reality: reality.length }} />
+
+      {tab === 'sports' && (
+        sports ? <Teams sports={sports} onChange={reloadSports} />
+          : <div className="h-40 rounded-2xl bg-gray-900 animate-pulse" />
+      )}
 
       {tab === 'tech' && (
         <InterestTab title="Tech & AI" todayKey={todayKey} list={tech} border=""
@@ -576,7 +666,7 @@ export default function DigestPage() {
         </div>
       )}
 
-      <AlsoToday tech={tech} reality={reality} setTab={setTab} />
+      <AlsoToday tech={tech} reality={reality} sports={sports} setTab={setTab} />
 
       {picks.length > 0 && (
         <Section id="weekend" title="Weekend picks" icon="🧺">
@@ -611,7 +701,6 @@ export default function DigestPage() {
         </Section>
       )}
 
-      {hasTeams ? <Teams sports={sports} onChange={reloadSports} /> : null}
 
       {news.length > 0 && (
         <div id="news" className="scroll-mt-32">

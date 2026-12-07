@@ -8,7 +8,7 @@ const User = require('../models/User');
 const { calendarFetch } = require('../lib/google');
 const requireAuth = require('../middleware/auth');
 const { getForecast } = require('../lib/digest/weather');
-const { fetchGames, searchTeams, leagueTeams, LEAGUES, DEFAULT_TEAMS } = require('../lib/digest/sports');
+const { fetchGames, fetchBoxScore, searchTeams, leagueTeams, LEAGUES, DEFAULT_TEAMS } = require('../lib/digest/sports');
 const DigestPrefs = require('../models/DigestPrefs');
 
 const router = express.Router();
@@ -351,6 +351,15 @@ router.get('/sports', requireAuth, async (req, res) => {
     res.json({ teams: prefs.teams.map(teamJson), recent, upcoming });
   } catch (err) {
     res.status(502).json({ error: `Scores are unavailable: ${err.message}` });
+  }
+});
+
+// GET /api/digest/sports/boxscore?league=nfl&event=401873098
+router.get('/sports/boxscore', requireAuth, async (req, res) => {
+  try {
+    res.json(await fetchBoxScore(String(req.query.league || ''), String(req.query.event || '')));
+  } catch (err) {
+    res.status(err.message === 'bad game' ? 400 : 502).json({ error: 'The box score is unavailable right now' });
   }
 });
 

@@ -19,6 +19,19 @@ the task prompt. Use the token only in requests to the app and never print or
 repeat it. Use curl first; if a site refuses curl (several are behind
 Cloudflare), use WebFetch.
 
+## Free sources only
+
+The family can't read paywalled articles, so every link must open for free.
+Prefer free outlets (city and county sites, St. Pete Rising, St. Pete Catalyst,
+I Love the Burg, Patch, WFLA, WTSP, Fox 13, Bay News 9, ABC Action News, AP,
+Reuters, The Verge, TechCrunch, Ars Technica, YouTube, Apple Podcasts, Bravo,
+People, Page Six). When a story is only on a paywalled site (Tampa Bay Times,
+Tampa Bay Business Journal, The Information, WSJ, Bloomberg, NYT articles, The
+Athletic, Stratechery, Business Insider, The Economist), find the same story on
+a free site and link that; if there isn't one, leave the story out. For a
+podcast, link a free episode page (YouTube, Apple Podcasts, Spotify or the
+show's own site).
+
 ## 1. Date
 
 Run `TZ=America/New_York date +%F` and `TZ=America/New_York date +%A`. Use the
@@ -96,7 +109,7 @@ podcast. 4 to 8 items with `"category": "tech"`:
   add the most important developments, each linked to the original article.
 - **Other shows and newsletters** worth checking for new episodes or big
   stories: Hard Fork (NYT), Dwarkesh Podcast, Latent Space, No Priors, Lex
-  Fridman, Big Technology, Stratechery, Ben's Bites, The Neuron. Add an item
+  Fridman, Big Technology, Ben's Bites, The Neuron. Add an item
   only when it covers something new and significant (model launches, big
   funding or IPOs, chips, policy and regulation, notable research, major
   product launches).
