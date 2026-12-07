@@ -49,6 +49,8 @@ function toGame(team, event) {
   return {
     team: team.shortName || team.name,
     teamId: `${team.league}:${team.espnId}`,
+    eventId: String(event.id || ''),
+    leagueKey: team.league,
     logo: team.logo || null,
     league: LEAGUES[team.league]?.label || team.league,
     opponent: them.team?.displayName || them.team?.shortDisplayName || 'TBD',
@@ -151,4 +153,77 @@ async function searchTeams(query, limit = 8) {
   return scored.sort((a, b) => b.score - a.score).slice(0, limit).map(({ score, location, ...t }) => t);
 }
 
-module.exports = { LEAGUES, DEFAULT_TEAMS, fetchGames, toGame, searchTeams, leagueTeams };
+// ── Box score for one game ─────────────────────────────────────────────────
+// ESPN's game summary: line score by period, team stats and game leaders.
+// Parsed defensively (shapes differ a little by sport); missing parts are left out.
+const BOX_MS_FINAL = 6 * 3600 * 1000;
+const BOX_MS_LIVE = 60 * 1000;
+const boxCache = new Map();
+const num = (v) => (v && typeof v === 'object' ? v.displayValue ?? v.value : v);
+
+function parseBoxScore(data, league) {
+  const comp = data.header?.competitions?.[0] || {};
+  const state = comp.status?.type?.state || 'pre';
+  const teams = (comp.competitors || []).map((c) => ({
+    id: String(c.team?.id || c.id || ''),
+    abbr: c.team?.abbreviation || '',
+    name: c.team?.displayName || c.team?.name || '',
+    logo: c.team?.logos?.[0]?.href || c.team?.logo || null,
+    homeAway: c.homeAway,
+    score: num(c.score) ?? null,
+    winner: c.winner === true,
+    periods: (c.linescores || []).map((l) => String(num(l) ?? '')),
+  }));
+  // Away team first, like a scoreboard
+  teams.sort((a, b) => (a.homeAway === 'away' ? -1 : 1) - (b.homeAway === 'away' ? -1 : 1));
+
+  const statTeams = data.boxscore?.teams || [];
+  const statNames = [];
+  const statsByTeam = {};
+  for (const t of statTeams) {
+    const id = String(t.team?.id || '');
+    statsByTeam[id] = {};
+    for (const st of t.statistics || []) {
+      const label = st.label || (st.name ? st.name.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()) : '');
+      if (!label || st.displayValue == null) continue;
+      if (!statNames.includes(label)) statNames.push(label);
+      statsByTeam[id][label] = String(st.displayValue);
+    }
+  }
+  const stats = statNames.slice(0, 8).map((label) => ({ label, values: teams.map((t) => statsByTeam[t.id]?.[label] ?? '–') }));
+
+  const leaders = [];
+  for (const tl of data.leaders || []) {
+    const abbr = tl.team?.abbreviation || '';
+    for (const cat of (tl.leaders || []).slice(0, 3)) {
+      const top = cat.leaders?.[0];
+      if (!top?.athlete?.displayName) continue;
+      leaders.push({ team: abbr, category: cat.displayName || cat.name || '', athlete: top.athlete.displayName, line: top.displayValue || '' });
+    }
+  }
+
+  const periodLabel = { nhl: 'P', mlb: '', mls: 'H', epl: 'H' }[league] ?? 'Q';
+  return {
+    state,
+    status: comp.status?.type?.shortDetail || comp.status?.type?.detail || '',
+    periodLabel,
+    teams,
+    stats,
+    leaders,
+    link: (data.header?.links || []).find((l) => l.href)?.href || null,
+  };
+}
+
+async function fetchBoxScore(league, eventId) {
+  if (!LEAGUES[league] || !/^\d{1,15}$/.test(String(eventId))) throw new Error('bad game');
+  const key = `${league}:${eventId}`;
+  const hit = boxCache.get(key);
+  if (hit && Date.now() - hit.at < (hit.value.state === 'post' ? BOX_MS_FINAL : BOX_MS_LIVE)) return hit.value;
+  const data = await getJson(`${ESPN}/${LEAGUES[league].path}/summary?event=${eventId}`);
+  const value = parseBoxScore(data, league);
+  if (boxCache.size > 200) boxCache.clear();
+  boxCache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+module.exports = { LEAGUES, fetchBoxScore, parseBoxScore, DEFAULT_TEAMS, fetchGames, toGame, searchTeams, leagueTeams };
