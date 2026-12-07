@@ -230,12 +230,18 @@ const RUN_COOLDOWN_MS = 20 * 60 * 1000;
 let lastRun = null; // { at: Date, by: name }
 
 function runConfig() {
-  const url = process.env.DIGEST_RUN_URL;
-  const token = process.env.DIGEST_RUN_TOKEN;
+  // Pasted values often carry spaces, quotes or a "Bearer " prefix; tidy them.
+  const clean = (v) => (v || '').trim().replace(/^["']|["']$/g, '').trim();
+  let url = clean(process.env.DIGEST_RUN_URL);
+  const token = clean(process.env.DIGEST_RUN_TOKEN).replace(/^Bearer\s+/i, '');
   if (!url || !token) return null;
   try {
     const u = new URL(url);
     if (u.protocol !== 'https:' || u.hostname !== 'api.anthropic.com') return null;
+    // The fire endpoint is .../routines/<trig_id>/fire; add /fire if it was left off.
+    u.pathname = u.pathname.replace(/\/+$/, '');
+    if (/\/routines\/trig_[A-Za-z0-9]+$/.test(u.pathname)) u.pathname += '/fire';
+    url = u.toString();
   } catch {
     return null;
   }
@@ -264,6 +270,7 @@ router.post('/run', requireAuth, async (req, res) => {
       headers: {
         Authorization: `Bearer ${cfg.token}`,
         'anthropic-version': '2026-10-21',
+        'anthropic-beta': 'experimental-cc-routine-2026-04-01',
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ text: 'Run requested from the Family Hub app. Do the normal morning digest for today.' }),
@@ -271,8 +278,11 @@ router.post('/run', requireAuth, async (req, res) => {
     });
     if (!resp.ok) {
       const data = await resp.json().catch(() => ({}));
-      console.error('digest run failed', resp.status, data?.error?.type);
-      const msg = resp.status === 429 ? 'Too many runs this hour. Try again later.' : `Couldn't start the digest (${resp.status})`;
+      const detail = String(data?.error?.message || '').slice(0, 200);
+      console.error('digest run failed', resp.status, data?.error?.type, detail, cfg.url.replace(/trig_\w+/, 'trig_…'));
+      const msg = resp.status === 429
+        ? 'Too many runs this hour. Try again later.'
+        : `Couldn't start the digest (${resp.status}${detail ? `: ${detail}` : ''})`;
       return res.status(502).json({ error: msg });
     }
     const who = await User.findById(req.user.userId, 'name').lean().catch(() => null);
