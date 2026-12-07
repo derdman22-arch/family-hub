@@ -8,7 +8,8 @@ const User = require('../models/User');
 const { calendarFetch } = require('../lib/google');
 const requireAuth = require('../middleware/auth');
 const { getForecast } = require('../lib/digest/weather');
-const { fetchGames } = require('../lib/digest/sports');
+const { fetchGames, searchTeams, leagueTeams, LEAGUES, DEFAULT_TEAMS } = require('../lib/digest/sports');
+const DigestPrefs = require('../models/DigestPrefs');
 
 const router = express.Router();
 const { CATEGORIES } = DigestItem;
@@ -300,12 +301,79 @@ router.get('/weather', requireAuth, async (req, res) => {
 });
 
 // GET /api/digest/sports — recent results and upcoming games, live
+// The family's followed teams (created with the Tampa Bay defaults)
+async function familyPrefs() {
+  return DigestPrefs.findOneAndUpdate(
+    { key: 'family' },
+    { $setOnInsert: { key: 'family', teams: DEFAULT_TEAMS } },
+    { upsert: true, new: true }
+  );
+}
+
+const teamJson = (t) => ({
+  id: `${t.league}:${t.espnId}`, league: t.league, leagueLabel: LEAGUES[t.league]?.label || t.league,
+  espnId: t.espnId, abbr: t.abbr, name: t.name, shortName: t.shortName, logo: t.logo,
+});
+
 router.get('/sports', requireAuth, async (req, res) => {
   try {
-    const { recent, upcoming } = await fetchGames();
-    res.json({ recent, upcoming });
+    const prefs = await familyPrefs();
+    const { recent, upcoming } = await fetchGames(prefs.teams.map((t) => t.toObject()));
+    res.json({ teams: prefs.teams.map(teamJson), recent, upcoming });
   } catch (err) {
     res.status(502).json({ error: `Scores are unavailable: ${err.message}` });
+  }
+});
+
+// GET /api/digest/teams/search?q=patriots — teams to add, from ESPN's lists
+router.get('/teams/search', requireAuth, async (req, res) => {
+  try {
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 60) : '';
+    res.json((await searchTeams(q)).map(teamJson));
+  } catch {
+    res.status(502).json({ error: 'Team search is unavailable right now' });
+  }
+});
+
+const MAX_TEAMS = 12;
+
+// POST /api/digest/teams { league, espnId } — follow a team. The name and
+// logo come from ESPN's own list, not from the request.
+router.post('/teams', requireAuth, async (req, res) => {
+  const { league, espnId } = req.body || {};
+  if (typeof league !== 'string' || !LEAGUES[league] || typeof espnId !== 'string' || !/^[A-Za-z0-9]{1,12}$/.test(espnId)) {
+    return res.status(400).json({ error: 'Pick a team from the list' });
+  }
+  try {
+    const prefs = await familyPrefs();
+    if (prefs.teams.some((t) => t.league === league && t.espnId === espnId)) return res.json(prefs.teams.map(teamJson));
+    if (prefs.teams.length >= MAX_TEAMS) return res.status(400).json({ error: `You can follow up to ${MAX_TEAMS} teams` });
+    let team;
+    try {
+      team = (await leagueTeams(league)).find((t) => t.espnId === espnId);
+    } catch {
+      return res.status(502).json({ error: 'Couldn\'t reach ESPN to add the team. Try again shortly.' });
+    }
+    if (!team) return res.status(404).json({ error: 'Team not found' });
+    const { location, ...fields } = team;
+    prefs.teams.push(fields);
+    await prefs.save();
+    res.status(201).json(prefs.teams.map(teamJson));
+  } catch {
+    res.status(500).json({ error: 'Failed to add the team' });
+  }
+});
+
+// DELETE /api/digest/teams/:id — id is "league:espnId"
+router.delete('/teams/:id', requireAuth, async (req, res) => {
+  const [league, espnId] = String(req.params.id).split(':');
+  try {
+    const prefs = await familyPrefs();
+    prefs.teams = prefs.teams.filter((t) => !(t.league === league && t.espnId === espnId));
+    await prefs.save();
+    res.json(prefs.teams.map(teamJson));
+  } catch {
+    res.status(500).json({ error: 'Failed to remove the team' });
   }
 });
 

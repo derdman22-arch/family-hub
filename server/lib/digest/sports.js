@@ -3,11 +3,29 @@ const { getJson } = require('./http');
 // Team schedules from ESPN's public JSON (the same feed espn.com's pages use).
 // It's free and needs no key, but it isn't an official, documented API, so it
 // could change without notice; the digest just shows no games if it does.
-const TEAMS = [
-  { team: 'Buccaneers', league: 'NFL', path: 'football/nfl', id: 'tb' },
-  { team: 'Lightning',  league: 'NHL', path: 'hockey/nhl',   id: 'tb' },
-  { team: 'Magic',      league: 'NBA', path: 'basketball/nba', id: 'orl' },
-  { team: 'Rays',       league: 'MLB', path: 'baseball/mlb', id: 'tb' },
+// The family picks which teams to follow on the Digest page (DigestPrefs).
+
+const ESPN = 'https://site.api.espn.com/apis/site/v2/sports';
+
+const LEAGUES = {
+  nfl:   { label: 'NFL', path: 'football/nfl' },
+  nba:   { label: 'NBA', path: 'basketball/nba' },
+  mlb:   { label: 'MLB', path: 'baseball/mlb' },
+  nhl:   { label: 'NHL', path: 'hockey/nhl' },
+  wnba:  { label: 'WNBA', path: 'basketball/wnba' },
+  mls:   { label: 'MLS', path: 'soccer/usa.1' },
+  epl:   { label: 'Premier League', path: 'soccer/eng.1' },
+  ncaaf: { label: 'College football', path: 'football/college-football' },
+  ncaam: { label: "Men's college basketball", path: 'basketball/mens-college-basketball' },
+  ncaaw: { label: "Women's college basketball", path: 'basketball/womens-college-basketball' },
+};
+
+// Followed until the family changes it
+const DEFAULT_TEAMS = [
+  { league: 'nfl', espnId: '27', abbr: 'TB',  name: 'Tampa Bay Buccaneers', shortName: 'Buccaneers', logo: 'https://a.espncdn.com/i/teamlogos/nfl/500/tb.png' },
+  { league: 'nhl', espnId: '20', abbr: 'TB',  name: 'Tampa Bay Lightning',  shortName: 'Lightning',  logo: 'https://a.espncdn.com/i/teamlogos/nhl/500/tb.png' },
+  { league: 'nba', espnId: '19', abbr: 'ORL', name: 'Orlando Magic',        shortName: 'Magic',      logo: 'https://a.espncdn.com/i/teamlogos/nba/500/orl.png' },
+  { league: 'mlb', espnId: '30', abbr: 'TB',  name: 'Tampa Bay Rays',       shortName: 'Rays',       logo: 'https://a.espncdn.com/i/teamlogos/mlb/500/tb.png' },
 ];
 
 const DAY = 24 * 3600 * 1000;
@@ -16,8 +34,8 @@ const scoreOf = (c) => (c?.score && typeof c.score === 'object' ? c.score.displa
 function toGame(team, event) {
   const comp = event.competitions?.[0];
   if (!comp) return null;
-  const us = comp.competitors?.find((c) => c.team?.abbreviation?.toLowerCase() === team.id
-    || c.team?.displayName?.endsWith(team.team));
+  const us = comp.competitors?.find((c) => String(c.team?.id) === String(team.espnId))
+    || comp.competitors?.find((c) => c.team?.abbreviation && c.team.abbreviation.toUpperCase() === (team.abbr || '').toUpperCase());
   const them = comp.competitors?.find((c) => c !== us);
   if (!us || !them) return null;
   const state = comp.status?.type?.state || 'pre';
@@ -29,8 +47,10 @@ function toGame(team, event) {
     result = a != null && b != null ? `${outcome} ${a}–${b}` : comp.status?.type?.shortDetail || 'Final';
   }
   return {
-    team: team.team,
-    league: team.league,
+    team: team.shortName || team.name,
+    teamId: `${team.league}:${team.espnId}`,
+    logo: team.logo || null,
+    league: LEAGUES[team.league]?.label || team.league,
     opponent: them.team?.displayName || them.team?.shortDisplayName || 'TBD',
     home: us.homeAway === 'home',
     date: new Date(comp.date || event.date),
@@ -41,10 +61,12 @@ function toGame(team, event) {
   };
 }
 
-// Games played in the last 3 days and games in the next 7, across all teams
-async function fetchGamesUncached(now = new Date()) {
-  const results = await Promise.allSettled(TEAMS.map(async (t) => {
-    const data = await getJson(`https://site.api.espn.com/apis/site/v2/sports/${t.path}/teams/${t.id}/schedule`);
+// Games played in the last 3 days and games in the next 7, across the teams
+async function fetchGamesUncached(teams, now = new Date()) {
+  const results = await Promise.allSettled(teams.map(async (t) => {
+    const league = LEAGUES[t.league];
+    if (!league) throw new Error('unknown league');
+    const data = await getJson(`${ESPN}/${league.path}/teams/${encodeURIComponent(t.espnId)}/schedule`);
     return (data.events || []).map((e) => toGame(t, e)).filter(Boolean);
   }));
   const recent = [];
@@ -52,7 +74,7 @@ async function fetchGamesUncached(now = new Date()) {
   const errors = [];
   results.forEach((r, i) => {
     if (r.status !== 'fulfilled') {
-      errors.push(`${TEAMS[i].team} schedule: ${r.reason.message}`);
+      errors.push(`${teams[i].shortName || teams[i].name} schedule: ${r.reason.message}`);
       return;
     }
     for (const g of r.value) {
@@ -66,14 +88,67 @@ async function fetchGamesUncached(now = new Date()) {
   return { recent, upcoming, errors };
 }
 
-// Looked up live when the page opens, cached 15 minutes
+// Looked up live when the page opens, cached 15 minutes per set of teams
 const CACHE_MS = 15 * 60 * 1000;
-let cache = null;
-async function fetchGames() {
-  if (cache && Date.now() - cache.at < CACHE_MS) return cache.value;
-  const value = await fetchGamesUncached();
-  if (value.errors.length < TEAMS.length) cache = { at: Date.now(), value };
+const cache = new Map();
+async function fetchGames(teams = DEFAULT_TEAMS) {
+  const key = teams.map((t) => `${t.league}:${t.espnId}`).sort().join(',');
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+  const value = await fetchGamesUncached(teams);
+  if (!teams.length || value.errors.length < teams.length) {
+    cache.clear(); // only the current set matters
+    cache.set(key, { at: Date.now(), value });
+  }
   return value;
 }
 
-module.exports = { TEAMS, fetchGames, toGame };
+// ── Team search, for adding a team ──────────────────────────────────────────
+// Each league's team list, cached a day
+const TEAM_LIST_MS = 24 * 3600 * 1000;
+const teamLists = new Map();
+
+async function leagueTeams(league) {
+  const hit = teamLists.get(league);
+  if (hit && Date.now() - hit.at < TEAM_LIST_MS) return hit.teams;
+  const data = await getJson(`${ESPN}/${LEAGUES[league].path}/teams?limit=1000`);
+  const teams = (data.sports?.[0]?.leagues?.[0]?.teams || []).map(({ team: t }) => ({
+    league,
+    espnId: String(t.id),
+    abbr: t.abbreviation || '',
+    name: t.displayName || t.name || '',
+    shortName: t.shortDisplayName || t.name || t.displayName || '',
+    location: t.location || '',
+    logo: t.logos?.[0]?.href || null,
+  })).filter((t) => t.espnId && t.name);
+  teamLists.set(league, { at: Date.now(), teams });
+  return teams;
+}
+
+const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Best matches for what the person typed, pro leagues first
+async function searchTeams(query, limit = 8) {
+  const q = norm(query);
+  if (q.length < 2) return [];
+  const keys = Object.keys(LEAGUES);
+  const lists = await Promise.allSettled(keys.map(leagueTeams));
+  const scored = [];
+  lists.forEach((r, li) => {
+    if (r.status !== 'fulfilled') return;
+    for (const t of r.value) {
+      const name = norm(t.name);
+      const short = norm(t.shortName);
+      const abbr = norm(t.abbr);
+      let score = 0;
+      if (short === q || name === q || abbr === q) score = 100;
+      else if (name.startsWith(q) || short.startsWith(q)) score = 70;
+      else if (name.split(' ').some((w) => w.startsWith(q))) score = 50;
+      else if (name.includes(q)) score = 30;
+      if (score) scored.push({ ...t, league: t.league, leagueLabel: LEAGUES[t.league].label, score: score - li });
+    }
+  });
+  return scored.sort((a, b) => b.score - a.score).slice(0, limit).map(({ score, location, ...t }) => t);
+}
+
+module.exports = { LEAGUES, DEFAULT_TEAMS, fetchGames, toGame, searchTeams, leagueTeams };

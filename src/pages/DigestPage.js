@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { fetchDigest, fetchWeather, fetchSports, fetchWatchList, addWatch, removeWatch, fetchRunStatus, runDigestNow } from '../services/digestService';
+import { fetchDigest, fetchWeather, fetchSports, fetchWatchList, addWatch, removeWatch, fetchRunStatus, runDigestNow, searchTeams, followTeam, unfollowTeam } from '../services/digestService';
 import { fetchEvents } from '../services/calendarService';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { toDateStr, addDays } from '../utils/dates';
@@ -97,7 +97,7 @@ function Game({ g }) {
     : `${fmt(new Date(g.date), { weekday: 'short', month: 'short', day: 'numeric' })} · ${timeOf(g.date)}`;
   return (
     <li className="flex items-center gap-3 px-4 py-2.5">
-      <span className="text-xl w-7 text-center" aria-hidden="true">{TEAM_ICON[g.team] || '🏟️'}</span>
+      <TeamLogo logo={g.logo} name={g.team} />
       <div className="min-w-0 flex-1">
         <div className="text-sm text-white truncate"><span className="font-medium">{g.team}</span> {g.home ? 'vs' : '@'} {g.opponent}</div>
         <div className="text-xs text-gray-500">{when}{g.broadcast ? ` · ${g.broadcast}` : ''}</div>
@@ -111,22 +111,122 @@ function Game({ g }) {
   );
 }
 
-function Teams({ recent, upcoming }) {
+function TeamLogo({ logo, name, size = 'w-7 h-7' }) {
+  const [broken, setBroken] = useState(false);
+  if (!logo || broken) {
+    const text = size.includes('w-4') ? 'text-[11px]' : size.includes('w-6') ? 'text-base' : 'text-xl';
+    return <span className={`${size} ${text} shrink-0 inline-flex items-center justify-center leading-none`} aria-hidden="true">{TEAM_ICON[name] || '🏟️'}</span>;
+  }
+  return <img src={logo} alt="" loading="lazy" onError={() => setBroken(true)} className={`${size} shrink-0 object-contain`} />;
+}
+
+function TeamPicker({ teams, onChange }) {
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState(null);
+  const followed = new Set(teams.map((t) => t.id));
+
+  // Search as they type, after a short pause
+  useEffect(() => {
+    const query = q.trim();
+    if (query.length < 2) { setResults([]); return undefined; }
+    let live = true;
+    setSearching(true);
+    const t = setTimeout(() => {
+      searchTeams(query)
+        .then((r) => { if (live) { setResults(r); setError(null); } })
+        .catch((err) => { if (live) setError(err.message); })
+        .finally(() => { if (live) setSearching(false); });
+    }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [q]);
+
+  async function add(team) {
+    setError(null);
+    try {
+      await followTeam(team.league, team.espnId);
+      setQ('');
+      setResults([]);
+      onChange();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function remove(team) {
+    setError(null);
+    try { await unfollowTeam(team.id); onChange(); } catch (err) { setError(err.message); }
+  }
+
   return (
-    <Section id="teams" title="Local teams" icon="🏈">
+    <div className="px-4 py-3 border-t border-gray-800">
+      <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-2">Following</p>
+      <div className="flex flex-wrap gap-1.5">
+        {teams.map((t) => (
+          <span key={t.id} className="inline-flex items-center gap-1.5 text-xs pl-1.5 pr-1 py-1 rounded-full bg-gray-800 text-gray-200">
+            <TeamLogo logo={t.logo} name={t.shortName} size="w-4 h-4" />
+            {t.shortName}
+            <button onClick={() => remove(t)} aria-label={`Stop following ${t.name}`} title="Stop following"
+              className="w-5 h-5 rounded-full text-gray-500 hover:text-white hover:bg-gray-700 leading-none">×</button>
+          </span>
+        ))}
+        {teams.length === 0 && <span className="text-sm text-gray-500">No teams yet.</span>}
+      </div>
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        aria-label="Find a team to follow"
+        placeholder="Find a team, e.g. Patriots"
+        className="mt-3 w-full bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+      />
+      {q.trim().length >= 2 && (
+        <ul className="mt-2 rounded-xl border border-gray-800 divide-y divide-gray-800 overflow-hidden">
+          {results.map((t) => (
+            <li key={t.id}>
+              <button onClick={() => add(t)} disabled={followed.has(t.id)}
+                className="w-full flex items-center gap-3 px-3 py-2 text-left active:bg-gray-800 disabled:opacity-50">
+                <TeamLogo logo={t.logo} name={t.shortName} size="w-6 h-6" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm text-white truncate">{t.name}</span>
+                  <span className="block text-xs text-gray-500">{t.leagueLabel}</span>
+                </span>
+                <span className="text-xs font-medium text-blue-400">{followed.has(t.id) ? 'Following' : 'Follow'}</span>
+              </button>
+            </li>
+          ))}
+          {!searching && results.length === 0 && !error && (
+            <li className="px-3 py-2 text-sm text-gray-500">No teams match that. Try the team's name or city.</li>
+          )}
+          {searching && results.length === 0 && <li className="px-3 py-2 text-sm text-gray-500">Searching…</li>}
+        </ul>
+      )}
+      {error && <p className="text-xs text-red-400 mt-2">{error}</p>}
+      <p className="text-[11px] text-gray-500 mt-2">Pro and college teams: NFL, NBA, WNBA, MLB, NHL, MLS, Premier League, college football and basketball.</p>
+    </div>
+  );
+}
+
+function Teams({ sports, onChange }) {
+  const [editing, setEditing] = useState(false);
+  const { recent = [], upcoming = [], teams = [] } = sports;
+  const none = !recent.length && !upcoming.length;
+  return (
+    <Section id="teams" title="Your teams" icon="🏈"
+      action={<button onClick={() => setEditing((v) => !v)} className="text-xs text-blue-400">{editing ? 'Done' : 'Edit teams'}</button>}>
       <Panel className="overflow-hidden">
         {recent.length > 0 && (
           <>
             <h3 className="px-4 pt-3 text-[11px] uppercase tracking-wide text-gray-500">Results</h3>
-            <ul className="divide-y divide-gray-800">{recent.map((g) => <Game key={`${g.team}${g.date}`} g={g} />)}</ul>
+            <ul className="divide-y divide-gray-800">{recent.map((g) => <Game key={`${g.teamId || g.team}${g.date}`} g={g} />)}</ul>
           </>
         )}
         {upcoming.length > 0 && (
           <>
             <h3 className={`px-4 pt-3 text-[11px] uppercase tracking-wide text-gray-500 ${recent.length ? 'border-t border-gray-800' : ''}`}>Coming up</h3>
-            <ul className="divide-y divide-gray-800">{upcoming.slice(0, 6).map((g) => <Game key={`${g.team}${g.date}`} g={g} />)}</ul>
+            <ul className="divide-y divide-gray-800">{upcoming.slice(0, 8).map((g) => <Game key={`${g.teamId || g.team}${g.date}`} g={g} />)}</ul>
           </>
         )}
+        {none && <p className="px-4 py-3 text-sm text-gray-500">No games in the last few days or the week ahead.</p>}
+        {editing && <TeamPicker teams={teams} onChange={onChange} />}
       </Panel>
     </Section>
   );
@@ -301,17 +401,21 @@ export default function DigestPage() {
   const [watch, setWatch] = useState(null);
   const todayKey = toDateStr(new Date());
 
+  const reloadSports = useCallback(() => {
+    fetchSports().then(setSports).catch(() => {}); // the card just stays hidden
+  }, []);
+
   const load = useCallback(() => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     fetchDigest().then((d) => { setDigest(d); setError(null); }).catch((err) => setError(err.message));
     fetchWeather().then((w) => { setWeather(w); setWeatherError(null); }).catch((err) => setWeatherError(err.message));
-    fetchSports().then(setSports).catch(() => {}); // the card just stays hidden
+    reloadSports();
     fetchWatchList().then(setWatch).catch(() => setWatch([]));
     fetchEvents(start, addDays(start, 7))
       .then((evs) => { setCalendar(evs); setCalendarError(null); })
       .catch((err) => setCalendarError(err.message));
-  }, []);
+  }, [reloadSports]);
   useEffect(() => { load(); }, [load]);
   useLiveRefresh(load);
 
@@ -326,7 +430,7 @@ export default function DigestPage() {
     .filter((i) => i.eventDate && (i.eventEndDate || i.eventDate) >= todayKey)
     .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
   const news = rest.filter((i) => !i.eventDate);
-  const hasTeams = sports && (sports.recent.length || sports.upcoming.length);
+  const hasTeams = Boolean(sports);
 
   const links = [
     { id: 'weather', label: 'Weather' },
@@ -401,7 +505,7 @@ export default function DigestPage() {
         </Section>
       )}
 
-      {hasTeams ? <Teams recent={sports.recent} upcoming={sports.upcoming} /> : null}
+      {hasTeams ? <Teams sports={sports} onChange={reloadSports} /> : null}
 
       {news.length > 0 && (
         <div id="news" className="scroll-mt-32">

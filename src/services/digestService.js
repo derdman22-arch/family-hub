@@ -8,3 +8,6 @@ export const addWatch = (text) => api('/digest/watch', { method: 'POST', body: {
 export const removeWatch = (id) => api(`/digest/watch/${id}`, { method: 'DELETE' });
 export const fetchRunStatus = () => api('/digest/run');
 export const runDigestNow = () => api('/digest/run', { method: 'POST' });
+export const searchTeams = (q) => api(`/digest/teams/search?q=${encodeURIComponent(q)}`);
+export const followTeam = (league, espnId) => api('/digest/teams', { method: 'POST', body: { league, espnId } });
+export const unfollowTeam = (id) => api(`/digest/teams/${encodeURIComponent(id)}`, { method: 'DELETE' });
