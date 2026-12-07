@@ -4,6 +4,8 @@ const Digest = require('../models/Digest');
 const DigestItem = require('../models/DigestItem');
 const WatchItem = require('../models/WatchItem');
 const { notifyOthers } = require('../lib/push');
+const User = require('../models/User');
+const { calendarFetch } = require('../lib/google');
 const requireAuth = require('../middleware/auth');
 const { getForecast } = require('../lib/digest/weather');
 const { fetchGames } = require('../lib/digest/sports');
@@ -60,10 +62,21 @@ function validate(body) {
       eventTime: raw.eventDate ? str(raw.eventTime, 40) : '',
       venue: raw.eventDate ? str(raw.venue, 120) : '',
       nearHome: raw.nearHome === true,
+      weekendPick: raw.weekendPick === true,
       watchId: typeof raw.watchId === 'string' && /^[a-f0-9]{24}$/.test(raw.watchId) ? raw.watchId : null,
     });
   }
-  return { digest: { date, intro: str(body.intro, 600), postedBy: str(body.postedBy, 60) || 'digest agent' }, items };
+  const quoteText = str(body.quote?.text, 300);
+  return {
+    digest: {
+      date,
+      intro: str(body.intro, 600),
+      postedBy: str(body.postedBy, 60) || 'digest agent',
+      quote: quoteText ? { text: quoteText, author: str(body.quote.author, 80) } : null,
+      joke: str(body.joke, 300),
+    },
+    items,
+  };
 }
 
 // One push for any watch-list matches not announced before
@@ -93,6 +106,46 @@ router.get('/watch/agent', requireIngestToken, async (req, res) => {
   res.json(list.map((w) => ({ id: w._id, text: w.text })));
 });
 
+// St. Pete's UTC offset on a given day, e.g. "-05:00" (handles daylight saving)
+function easternOffset(day) {
+  const name = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'longOffset' })
+    .formatToParts(new Date(`${day}T12:00:00Z`)).find((p) => p.type === 'timeZoneName').value; // "GMT-05:00"
+  return name.replace('GMT', '') || '+00:00';
+}
+
+// GET /api/digest/agent/busy?from=YYYY-MM-DD&to=YYYY-MM-DD — when the family
+// calendar is busy (start and end only, no titles), so the agent can fit
+// weekend picks into free time. Read with a family member's Google access.
+router.get('/agent/busy', requireIngestToken, async (req, res) => {
+  const { from, to } = req.query;
+  if (!isDay(from) || !isDay(to) || to < from) return res.status(400).json({ error: 'from and to must be YYYY-MM-DD' });
+  try {
+    const user = await User.findOne({ googleRefreshToken: { $exists: true } }, '_id');
+    if (!user) return res.status(503).json({ error: 'No family member has calendar access' });
+    const calendarId = encodeURIComponent((process.env.GOOGLE_CALENDAR_ID || 'primary').trim().replace(/^["']|["']$/g, ''));
+    const params = new URLSearchParams({
+      timeMin: `${from}T00:00:00${easternOffset(from)}`,
+      timeMax: `${to}T23:59:59${easternOffset(to)}`,
+      singleEvents: 'true',
+      orderBy: 'startTime',
+      maxResults: '100',
+    });
+    const resp = await calendarFetch(user._id.toString(), `/calendars/${calendarId}/events?${params}`);
+    if (!resp.ok) return res.status(502).json({ error: `Calendar answered ${resp.status}` });
+    const data = await resp.json();
+    res.json((data.items || [])
+      .filter((ev) => ev.transparency !== 'transparent')
+      .map((ev) => ({
+        allDay: !!ev.start.date,
+        start: ev.start.dateTime || ev.start.date,
+        end: ev.end.dateTime || ev.end.date,
+      })));
+  } catch (err) {
+    console.error('Digest busy lookup failed:', err.message);
+    res.status(502).json({ error: 'Could not read the calendar' });
+  }
+});
+
 // POST /api/digest/ingest — save (or replace) one day's digest
 router.post('/ingest', requireIngestToken, async (req, res) => {
   const { digest, items, error } = validate(req.body);
@@ -118,11 +171,86 @@ router.get('/', requireAuth, async (req, res) => {
   try {
     const digest = await Digest.findOne().sort({ date: -1 }).lean();
     if (!digest) return res.json(null);
-    const items = await DigestItem.find({ date: digest.date }, 'url source title summary category publishedAt eventDate eventEndDate eventTime venue nearHome watchId')
-      .sort({ order: 1 }).lean();
+    const fields = 'url source title summary category publishedAt eventDate eventEndDate eventTime venue nearHome watchId weekendPick';
+    let items = await DigestItem.find({ date: digest.date }, fields).sort({ order: 1 }).lean();
+    // Thursday's weekend picks stay on the page through Sunday
+    if (!items.some((i) => i.weekendPick)) {
+      const since = new Date(`${digest.date}T12:00:00Z`);
+      since.setUTCDate(since.getUTCDate() - 3);
+      const latest = await DigestItem.findOne({ weekendPick: true, date: { $gte: since.toISOString().slice(0, 10) } }, 'date').sort({ date: -1 });
+      if (latest) {
+        const picks = await DigestItem.find({ weekendPick: true, date: latest.date }, fields).sort({ order: 1 }).lean();
+        const seen = new Set(items.map((i) => i.url));
+        items = items.concat(picks.filter((p) => !seen.has(p.url)));
+      }
+    }
     res.json({ ...digest, items });
   } catch {
     res.status(500).json({ error: 'Failed to load the digest' });
+  }
+});
+
+// ── Run now (signed-in family members) ───────────────────────────────────────
+// The morning task can also be started from the app. The task has an API
+// trigger in Claude Code; its fire URL and token live in DIGEST_RUN_URL and
+// DIGEST_RUN_TOKEN on the server and never reach the browser. One run per
+// 20 minutes: a run takes several minutes and each one uses Claude usage.
+
+const RUN_COOLDOWN_MS = 20 * 60 * 1000;
+let lastRun = null; // { at: Date, by: name }
+
+function runConfig() {
+  const url = process.env.DIGEST_RUN_URL;
+  const token = process.env.DIGEST_RUN_TOKEN;
+  if (!url || !token) return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || u.hostname !== 'api.anthropic.com') return null;
+  } catch {
+    return null;
+  }
+  return { url, token };
+}
+
+const runStatus = () => ({
+  available: Boolean(runConfig()),
+  lastRunAt: lastRun?.at || null,
+  lastRunBy: lastRun?.by || null,
+  nextRunAllowedAt: lastRun ? new Date(lastRun.at.getTime() + RUN_COOLDOWN_MS) : null,
+});
+
+router.get('/run', requireAuth, (req, res) => res.json(runStatus()));
+
+router.post('/run', requireAuth, async (req, res) => {
+  const cfg = runConfig();
+  if (!cfg) return res.status(503).json({ error: 'Running the digest from the app isn\'t set up yet' });
+  if (lastRun && Date.now() - lastRun.at.getTime() < RUN_COOLDOWN_MS) {
+    return res.status(429).json({ error: 'The digest was just started. Give it a few minutes.', ...runStatus() });
+  }
+  const startedAt = new Date();
+  try {
+    const resp = await fetch(cfg.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'anthropic-version': '2026-10-21',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ text: 'Run requested from the Family Hub app. Do the normal morning digest for today.' }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!resp.ok) {
+      const data = await resp.json().catch(() => ({}));
+      console.error('digest run failed', resp.status, data?.error?.type);
+      const msg = resp.status === 429 ? 'Too many runs this hour. Try again later.' : `Couldn't start the digest (${resp.status})`;
+      return res.status(502).json({ error: msg });
+    }
+    const who = await User.findById(req.user.userId, 'name').lean().catch(() => null);
+    lastRun = { at: startedAt, by: who?.name || null };
+    res.status(202).json(runStatus());
+  } catch (err) {
+    console.error('digest run failed', err.message);
+    res.status(502).json({ error: 'Couldn\'t reach Claude to start the digest' });
   }
 });
 

@@ -27,11 +27,39 @@ those neighborhoods, with `"nearHome": true`, and include it even if it's small
 **Watch list.** First fetch the family's watch list:
 `GET $DIGEST_API_URL/api/digest/watch/agent` with the same `Authorization` header
 as posting. It returns `[{"id": "...", "text": "Stick Figure"}, ...]`: topics,
-artists or places to look out for. Search for each (news from the last week,
-and for artists or performers, upcoming shows in the Tampa Bay area). Include
+artists or places to look out for. Entries are plain phrases typed by the family, such as "events at St. Pete Beach",
+"Santa visits for kids" or a band's name. Read each as a request and turn it into
+local searches: news from the last week, and upcoming events in the next 3 weeks
+in St. Pete and the Tampa Bay area (for an artist or performer, upcoming shows;
+for a place, events there; for a kind of event, dated listings with times and
+venues). Use the event fields for anything dated. Include
 every real match, tagged with `"watchId": "<that entry's id>"`, even when it
 isn't otherwise newsworthy. Don't include something just because it is loosely
 related. A new match sends the family a push notification, so be accurate.
+
+**Road closures and city council near home.** Look for road closures, lane
+closures and detours in or near 33713 (city and FDOT traffic advisories, Pinellas
+County road work), and for St. Petersburg City Council or Pinellas County
+Commission agenda items that affect those neighborhoods (zoning, rezoning,
+development, road and drainage projects). Start those titles with
+`Road closure: ` or `City Council: ` (the app shows the prefix as a badge),
+mark them `"nearHome": true` and use category `government`. Don't include trash
+or recycling reminders: the family has alley pickup.
+
+**Weekend picks (Thursdays only).** On Thursday, fetch the family's busy times for
+Friday through Sunday: `GET $DIGEST_API_URL/api/digest/agent/busy?from=<Friday
+YYYY-MM-DD>&to=<Sunday YYYY-MM-DD>` with the same header. It returns
+`[{"allDay": false, "start": "...", "end": "..."}]` (no titles). Pick three
+family-friendly things to do that weekend that fit the free time, and mark each
+with `"weekendPick": true` plus the event fields below. Prefer free or cheap,
+kid-friendly and outdoors; at least one close to 33713. The app keeps showing
+Thursday's picks through Sunday.
+
+**Thought for the day and dad joke (every day).** Add `"quote": {"text": "...",
+"author": "..."}`: a short, real line (at most 300 characters) from a
+philosopher or classical or public-domain writer, quoted accurately. Add
+`"joke"`: one clean, original dad joke (at most 300 characters). Don't repeat
+yesterday's.
 
 Choose 10 to 16 items (news and events together) that matter most to a household living in St. Pete,
 in this order of priority:
@@ -69,6 +97,8 @@ POST JSON to `$DIGEST_API_URL/api/digest/ingest` with the header
 {
   "date": "2026-12-07",
   "intro": "Two sentences.",
+  "quote": { "text": "The happiness of your life depends upon the quality of your thoughts.", "author": "Marcus Aurelius" },
+  "joke": "I only know 25 letters of the alphabet. I don't know y.",
   "items": [
     {
       "title": "Headline as the source wrote it",
@@ -88,12 +118,13 @@ POST JSON to `$DIGEST_API_URL/api/digest/ingest` with the header
       "eventTime": "6 PM",
       "venue": "North Straub Park",
       "nearHome": false,
-      "watchId": null
+      "watchId": null,
+      "weekendPick": false
     }
   ]
 }
 ```
 
 `category` is one of `government`, `food`, `fun`, `development`, `news`.
-Limits: at most 30 items, title 200 characters, summary 400, intro 600, eventTime 40, venue 120.
+Limits: at most 30 items, title 200 characters, summary 400, intro 600, eventTime 40, venue 120, quote text 300, quote author 80, joke 300.
 A 201 reply means it was saved. Report any other reply with its error message.
