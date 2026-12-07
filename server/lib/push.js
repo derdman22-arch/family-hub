@@ -27,7 +27,7 @@ async function notifyOthers(actorId, { title, body }) {
       const subs = await PushSubscription.find({ userId });
       if (subs.length === 0) return;
       const badge = await Note.countDocuments(Note.openFor(userId));
-      const payload = JSON.stringify({ title, body, badge, url: '/' });
+      const payload = JSON.stringify({ title, body, badge, url: '/todos' });
 
       await Promise.all(subs.map((sub) =>
         webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, payload)

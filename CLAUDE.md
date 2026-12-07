@@ -44,7 +44,7 @@ Copy `.env.example` → `.env.local` (frontend) and `server/.env.example` → `s
 
 **PWA / push** — `public/sw.js` is a plain service worker (no offline caching): shows notifications, sets the app badge from the push payload, and focuses the app on tap. `services/pushService.js` registers it, subscribes (permission must be requested directly from a tap on iOS), re-syncs the subscription on launch, and unsubscribes on sign-out. iOS only supports push for apps added to the Home Screen (16.4+); `NotificationsBanner` explains that in Safari.
 
-**Routing** — `AppShell` in `App.js`: `/` To-dos, `/calendar`, `/grocery`, `/digest`, `/overview`. Unknown paths redirect to `/`.
+**Routing** — `AppShell` in `App.js`: `/` Home (week at a glance, digest in brief, to-dos due; reuses `components/DigestParts.js`), `/calendar`, `/todos`, `/grocery`, `/digest`, `/overview` (to-do stats, linked from Home, not in the nav). The "Family Hub" logo links to `/`. Unknown paths redirect to `/`.
 
 **Styling** — Tailwind CSS v3, dark theme (`bg-gray-950` base). No CSS modules; all styles are utility classes inline. `src/index.css` holds the Tailwind directives plus a few global rules.
 
