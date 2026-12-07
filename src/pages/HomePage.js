@@ -8,7 +8,7 @@ import { fetchTodoStats } from '../services/todosService';
 import NotificationsBanner from '../components/NotificationsBanner';
 import {
   fmt, timeOf, greeting, weatherIcon, relativeDay, calStart, calEnd,
-  Section, Panel, WeekAtAGlance, EventRow, Story,
+  Section, Panel, WeekAtAGlance, EventRow, Story, WeatherHeadsUp,
 } from '../components/DigestParts';
 import { toDateStr, addDays, daysUntil, dueInfo, DUE_TONE_CLASS, sortOpenTodos } from '../utils/dates';
 
@@ -237,6 +237,7 @@ export default function HomePage({ me, users }) {
 
       <NotificationsBanner />
 
+      <WeatherHeadsUp events={calendar} weather={weather} />
       <WeekAtAGlance id="week" title="Week at a glance" events={calendar} error={calendarError} todayKey={todayKey} />
       <DigestBrief digest={digest} weather={weather} sports={sports} todayKey={todayKey} />
       <TodosDue todos={todos} loading={loading} people={people} stats={stats}

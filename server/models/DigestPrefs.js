@@ -19,6 +19,8 @@ const digestPrefsSchema = new mongoose.Schema(
   {
     key:   { type: String, required: true, unique: true },
     teams: { type: [teamSchema], default: [] },
+    // Last date (YYYY-MM-DD) we alerted that the morning digest hadn't arrived
+    missedAlertFor: { type: String, default: null },
   },
   { timestamps: true }
 );

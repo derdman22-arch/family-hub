@@ -5,7 +5,7 @@ import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { toDateStr, addDays } from '../utils/dates';
 import {
   fmt, timeOf, greeting, weatherIcon, relativeDay,
-  Section, Panel, WeekAtAGlance, EventRow, Story,
+  Section, Panel, WeekAtAGlance, EventRow, Story, WeatherHeadsUp,
 } from '../components/DigestParts';
 
 // The Digest reads top to bottom like a morning paper: weather, the day's
@@ -472,6 +472,7 @@ export default function DigestPage() {
       {error && <p className="mb-4 text-sm text-red-400">{error}</p>}
 
       <Weather weather={weather} error={weatherError} />
+      <WeatherHeadsUp events={calendar} weather={weather} />
 
       {digest === undefined && !error && <div className="h-24 mb-7 rounded-2xl bg-gray-900 animate-pulse" />}
       {digest === null && (
