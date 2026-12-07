@@ -15,19 +15,20 @@ if (enabled) {
   console.warn('VAPID keys not set — push notifications are disabled');
 }
 
-// Sends a notification about a to-do to every family member except the one who
-// made the change. Each payload carries that person's open to-do count for the
-// home-screen badge. Never throws: a failed push must not fail the request.
-async function notifyOthers(actorId, { title, body }) {
+// Sends a notification to every family member except the one who made the
+// change (actorId null = everyone). Each payload carries that person's open
+// to-do count for the home-screen badge. Never throws: a failed push must not
+// fail the request.
+async function notifyOthers(actorId, { title, body, url = '/todos' }) {
   if (!enabled) return;
   try {
-    const others = await User.find({ _id: { $ne: actorId } }, '_id');
+    const others = await User.find(actorId ? { _id: { $ne: actorId } } : {}, '_id');
     await Promise.all(others.map(async ({ _id }) => {
       const userId = _id.toString();
       const subs = await PushSubscription.find({ userId });
       if (subs.length === 0) return;
       const badge = await Note.countDocuments(Note.openFor(userId));
-      const payload = JSON.stringify({ title, body, badge, url: '/todos' });
+      const payload = JSON.stringify({ title, body, badge, url });
 
       await Promise.all(subs.map((sub) =>
         webpush.sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, payload)
