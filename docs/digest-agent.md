@@ -7,14 +7,24 @@ weather forecast and live team scores, which the app fetches on its own.
 
 ## What to collect
 
-Look at stories from the last 2 days, mainly from:
+Look at news from the last 2 days and events in the next 10 days, from:
 
 - St. Pete Rising: https://feeds.feedburner.com/StPeteRising (openings, development)
-- St. Pete Catalyst: https://stpetecatalyst.com/feed/ (city government, business, culture)
+- St. Pete Catalyst: https://stpetecatalyst.com/feed/ and its events calendar https://stpetecatalyst.com/events/
 - I Love the Burg: https://ilovetheburg.com/feed/ (events, food, things to do)
-- City of St. Petersburg news, and any big Pinellas County news found with a web search
+- City of St. Petersburg news and events: https://www.stpete.org
+- Visit St. Pete/Clearwater events: https://www.visitstpeteclearwater.com/events
+- St. Pete Patch: https://patch.com/florida/stpete
+- Web searches for "things to do in St. Petersburg this weekend" and for St. Pete
+  city council or Pinellas County news
 
-Choose 8 to 12 stories that matter most to a household living in St. Pete,
+**Near home.** The family lives in ZIP 33713, in the Disston Heights and Central
+Oak Park neighborhoods. Also search for news and events naming those
+neighborhoods or that ZIP code. Mark any story or event located there, or about
+those neighborhoods, with `"nearHome": true`, and include it even if it's small
+(a neighborhood association meeting, road work, a new business, a crime alert).
+
+Choose 10 to 16 items (news and events together) that matter most to a household living in St. Pete,
 in this order of priority:
 
 1. Local government decisions that affect residents: city council, county,
@@ -31,7 +41,14 @@ cover pro sports scores: the app shows those itself.
 For each story, write a one-sentence summary of at most 25 words: what is
 happening, where and when, in plain words. Don't start with the source's name.
 Write an `intro` of two sentences with the day's most useful news. No greeting.
-Every story must link to the original article (`url`), never to a search page.
+Every story must link to the original article or event page (`url`), never to a search page.
+
+**Events.** For anything happening on a specific day (festivals, parades, markets,
+shows, meetings), add `eventDate` (YYYY-MM-DD), `eventTime` (free text such as
+"6 PM" or "10 AM–4 PM", when known), `venue` (place name or address) and, for
+something running several days, `eventEndDate`. Include only events from today
+through the next 10 days. Check the date on the event page itself; leave out an
+event whose date you can't confirm.
 
 ## How to post
 
@@ -51,11 +68,22 @@ POST JSON to `$DIGEST_API_URL/api/digest/ingest` with the header
       "category": "food",
       "summary": "One sentence, at most 25 words.",
       "publishedAt": "2026-12-05T14:53:00Z"
+    },
+    {
+      "title": "Holiday Bike Parade",
+      "url": "https://…/event-page",
+      "source": "Visit St. Pete/Clearwater",
+      "category": "fun",
+      "summary": "One sentence.",
+      "eventDate": "2026-12-12",
+      "eventTime": "6 PM",
+      "venue": "North Straub Park",
+      "nearHome": false
     }
   ]
 }
 ```
 
 `category` is one of `government`, `food`, `fun`, `development`, `news`.
-Limits: at most 30 items, title 200 characters, summary 400, intro 600.
+Limits: at most 30 items, title 200 characters, summary 400, intro 600, eventTime 40, venue 120.
 A 201 reply means it was saved. Report any other reply with its error message.
