@@ -108,6 +108,43 @@ function locationUrl(location) {
   return /^https?:\/\//i.test(location.trim()) ? location.trim() : null;
 }
 
+function decodePart(text) {
+  try {
+    return decodeURIComponent(text.replace(/\+/g, ' ')).trim();
+  } catch {
+    return text.replace(/\+/g, ' ').trim();
+  }
+}
+
+// What to show for a location. A pasted map link becomes its place name
+// ("…/maps/place/Hyatt+Regency+Clearwater/@27.9,…" → "Hyatt Regency
+// Clearwater"); other links show their site. isMap: the link is a map, so an
+// Apple Maps search by the name is worth offering too.
+function locationDisplay(location) {
+  const url = locationUrl(location || '');
+  if (!url) return { label: location, isMap: false };
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { label: 'Open link', isMap: false };
+  }
+  const host = parsed.hostname.replace(/^www\./, '');
+  const isGoogleMaps = (/(^|\.)google\.[a-z.]+$/.test(host) && parsed.pathname.startsWith('/maps'))
+    || ['maps.google.com', 'maps.app.goo.gl', 'goo.gl'].includes(host);
+  const isAppleMaps = host === 'maps.apple.com';
+  if (isGoogleMaps || isAppleMaps) {
+    const place = parsed.pathname.match(/\/maps\/(?:place|search)\/([^/@]+)/);
+    const query = parsed.searchParams.get('q') || parsed.searchParams.get('query')
+      || parsed.searchParams.get('address') || parsed.searchParams.get('daddr');
+    const name = place ? decodePart(place[1]) : query ? decodePart(query) : '';
+    // A bare coordinate pair isn't a useful name
+    if (name && !/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(name)) return { label: name, isMap: true };
+    return { label: 'Open in Maps', isMap: false };
+  }
+  return { label: host, isMap: false };
+}
+
 function formatEventTime(ev) {
   if (ev.start.date) return 'All day';
   const d = new Date(ev.start.dateTime);
@@ -374,24 +411,30 @@ function EventFormModal({ event, defaultDate, onClose, onSave }) {
             )}
           </div>
 
-          <div className="relative">
-            <input
-              className={`${inputClass} pr-24`}
-              placeholder="Location (optional)"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-            />
-            {location.trim() && (
-              <a
-                href={locationUrl(location) || googleMapsUrl(location.trim())}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-blue-400 hover:text-blue-300 px-2 py-1"
-              >
-                {locationUrl(location) ? 'Open ↗' : 'Check map ↗'}
-              </a>
+          <div>
+            <div className="relative">
+              <input
+                className={`${inputClass} pr-24`}
+                placeholder="Location (optional)"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+              />
+              {location.trim() && (
+                <a
+                  href={locationUrl(location) || googleMapsUrl(location.trim())}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-blue-400 hover:text-blue-300 px-2 py-1"
+                >
+                  {locationUrl(location) ? 'Open ↗' : 'Check map ↗'}
+                </a>
+              )}
+            </div>
+            {locationUrl(location) && (
+              <p className="text-xs text-gray-500 mt-1">Shows as “{locationDisplay(location).label}”</p>
             )}
           </div>
+
           <textarea
             className={`${inputClass} resize-none h-20`}
             placeholder="Description (optional)"
@@ -451,6 +494,7 @@ function EventDetailModal({ event, onClose, onEdit, onDelete }) {
   }, [onClose]);
 
   const { date, time } = formatDateRange(event);
+  const place = event.location ? locationDisplay(event.location) : null;
   const description = event.description ? stripHtml(event.description) : null;
   const attendees = event.attendees || [];
 
@@ -499,14 +543,15 @@ function EventDetailModal({ event, onClose, onEdit, onDelete }) {
                   rel="noopener noreferrer"
                   className="text-blue-400 hover:text-blue-300 text-sm break-words transition-colors"
                 >
-                  {event.location}
+                  {place.label}
+                  {locationUrl(event.location) && ' ↗'}
                 </a>
-                {!locationUrl(event.location) && (
+                {(!locationUrl(event.location) || place.isMap) && (
                   <p className="text-xs text-gray-500 mt-1">
                     Open in{' '}
-                    <a href={googleMapsUrl(event.location)} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white underline underline-offset-2">Google Maps</a>
+                    <a href={locationUrl(event.location) || googleMapsUrl(event.location)} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white underline underline-offset-2">Google Maps</a>
                     {' · '}
-                    <a href={appleMapsUrl(event.location)} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white underline underline-offset-2">Apple Maps</a>
+                    <a href={appleMapsUrl(place.label)} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-white underline underline-offset-2">Apple Maps</a>
                   </p>
                 )}
               </div>
@@ -843,7 +888,7 @@ function SpanBar({ ev, startsHere, endsHere, style, className, onSelect, compact
         <>
           {!startsHere && <span className="mr-1 opacity-70">←</span>}
           {ev.summary || '(No title)'}
-          {ev.location && <span className="ml-1.5 font-normal opacity-70">· {ev.location}</span>}
+          {ev.location && <span className="ml-1.5 font-normal opacity-70">· {locationDisplay(ev.location).label}</span>}
         </>
       )}
     </span>
@@ -884,7 +929,7 @@ function DayView({ events, day, loading, onSelectEvent }) {
                       {isSpanning(ev)
                         ? `until ${new Date(eventEndKey(ev) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`
                         : ev.start.dateTime && `until ${new Date(ev.end.dateTime).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`}
-                      {ev.location && `${ev.start.dateTime || isSpanning(ev) ? ' · ' : ''}📍 ${ev.location}`}
+                      {ev.location && `${ev.start.dateTime || isSpanning(ev) ? ' · ' : ''}📍 ${locationDisplay(ev.location).label}`}
                     </span>
                   )}
                 </span>
