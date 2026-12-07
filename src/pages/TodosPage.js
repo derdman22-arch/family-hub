@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { useTodos } from '../hooks/useTodos';
 import NotificationsBanner from '../components/NotificationsBanner';
 import {
+  PageHeader, Button, inputClass, EmptyState, ErrorNote, SkeletonRows, CheckCircle,
+} from '../components/ui';
+import {
   toDateStr, addDays, todayStr, dueKey, dueInfo, DUE_TONE_CLASS, sortOpenTodos,
 } from '../utils/dates';
 
@@ -20,7 +23,7 @@ function timeAgo(isoString) {
   return new Date(isoString).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-const chipClass = (active) => `px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+const chipClass = (active) => `inline-flex items-center min-h-[34px] px-3 rounded-full text-xs font-medium border transition-colors ${
   active ? 'bg-blue-600 border-blue-500 text-white' : 'border-gray-700 text-gray-400 hover:text-white'
 }`;
 
@@ -116,16 +119,10 @@ function TodoItem({ todo, me, people, showOwner, onUpdate, onRemove }) {
             />
           ) : <span />}
           <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => { if (window.confirm('Delete this to-do?')) onRemove(todo._id); }}
-              className="px-3 py-1.5 rounded-lg text-sm text-red-400 hover:bg-red-950"
-            >
+            <Button variant="danger" size="sm" onClick={() => { if (window.confirm('Delete this to-do?')) onRemove(todo._id); }}>
               Delete
-            </button>
-            <button type="submit" className="px-3 py-1.5 rounded-lg text-sm bg-blue-600 hover:bg-blue-500 text-white font-medium">
-              Done
-            </button>
+            </Button>
+            <Button type="submit" size="sm">Done</Button>
           </div>
         </div>
       </form>
@@ -136,18 +133,11 @@ function TodoItem({ todo, me, people, showOwner, onUpdate, onRemove }) {
     <div className={`flex items-start gap-3 bg-gray-900 border rounded-xl px-3 py-3 ${
       due?.tone === 'overdue' ? 'border-red-900/70' : 'border-gray-800'
     }`}>
-      <button
-        onClick={() => onUpdate(todo._id, { completed: !done })}
-        className={`mt-0.5 w-6 h-6 shrink-0 rounded-full border-2 flex items-center justify-center transition-colors ${
-          done ? 'bg-green-600 border-green-600 text-white' : 'border-gray-600 hover:border-blue-400'
-        }`}
-        aria-label={done ? 'Mark not done' : 'Mark done'}
-      >
-        {done && <span className="text-xs leading-none">✓</span>}
-      </button>
+      <CheckCircle done={done} onClick={() => onUpdate(todo._id, { completed: !done })}
+        label={done ? `Mark "${todo.text}" not done` : `Mark "${todo.text}" done`} />
       <button onClick={() => { setText(todo.text); setEditing(true); }} className="flex-1 min-w-0 text-left">
         <div className={`break-words ${done ? 'text-gray-500 line-through' : 'text-gray-100'}`}>{todo.text}</div>
-        <div className="text-xs text-gray-500 mt-0.5">
+        <div className="text-xs text-gray-400 mt-0.5">
           {due && <span className={`font-medium ${DUE_TONE_CLASS[due.tone]}`}>{due.label}{meta && ' · '}</span>}
           {meta}
         </div>
@@ -208,24 +198,24 @@ export default function TodosPage({ me, users }) {
   return (
     <div className="min-h-screen bg-gray-950 text-white">
       <div className="max-w-3xl mx-auto px-4 py-5">
+        <PageHeader
+          title="To-dos"
+          subtitle={loading ? null : `${todos.filter((t) => !t.completedAt).length} open for the family`}
+        />
+
         <NotificationsBanner />
 
         <form onSubmit={handleAdd} className="mb-4">
           <div className="flex gap-2">
             <input
-              className="flex-1 min-w-0 bg-gray-900 border border-gray-700 text-white rounded-xl px-4 py-3 focus:outline-none focus:border-blue-500 placeholder-gray-500"
+              className={inputClass}
+              aria-label="New to-do"
               placeholder="Add a to-do…"
               value={text}
               onChange={(e) => setText(e.target.value)}
               enterKeyHint="done"
             />
-            <button
-              type="submit"
-              disabled={adding || !text.trim()}
-              className="shrink-0 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-medium px-4 rounded-xl"
-            >
-              Add
-            </button>
+            <Button type="submit" disabled={adding || !text.trim()} className="shrink-0">Add</Button>
           </div>
           <div className="flex items-center gap-2 mt-2 text-xs text-gray-500 flex-wrap">
             {people.length > 1 && (
@@ -249,7 +239,7 @@ export default function TodosPage({ me, users }) {
               />
             </div>
           )}
-          {addError && <p className="text-red-400 text-sm mt-2">{addError}</p>}
+          <ErrorNote className="mt-2">{addError}</ErrorNote>
         </form>
 
         <div className="flex gap-1 bg-gray-900 border border-gray-800 rounded-xl p-1 mb-4">
@@ -257,7 +247,8 @@ export default function TodosPage({ me, users }) {
             <button
               key={t.id}
               onClick={() => changeView(t.id)}
-              className={`flex-1 py-2 rounded-lg text-sm font-medium transition-colors ${
+              aria-pressed={view === t.id}
+              className={`flex-1 min-h-[40px] rounded-lg text-sm font-medium transition-colors ${
                 view === t.id ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white'
               }`}
             >
@@ -266,16 +257,14 @@ export default function TodosPage({ me, users }) {
           ))}
         </div>
 
-        {error && <p className="text-red-400 text-sm mb-3">{error}</p>}
+        <ErrorNote>{error}</ErrorNote>
 
         {loading ? (
-          <div className="space-y-2">
-            {[...Array(3)].map((_, i) => <div key={i} className="h-14 bg-gray-900 rounded-xl animate-pulse" />)}
-          </div>
+          <SkeletonRows rows={3} />
         ) : (
           <>
             {open.length === 0 && (
-              <p className="text-gray-500 text-sm text-center py-8">Nothing to do here 🎉</p>
+              <EmptyState icon="🎉" title="All caught up">Add something above and it'll show up here.</EmptyState>
             )}
             <div className="space-y-2">
               {open.map((t) => (
@@ -295,7 +284,8 @@ export default function TodosPage({ me, users }) {
               <div className="mt-6">
                 <button
                   onClick={() => setShowDone((s) => !s)}
-                  className="text-sm text-gray-500 hover:text-gray-300 mb-2"
+                  aria-expanded={showDone}
+                  className="-ml-1 px-1 py-2 text-sm text-gray-400 hover:text-gray-200 mb-1"
                 >
                   {showDone ? '▾' : '▸'} Completed ({done.length})
                 </button>

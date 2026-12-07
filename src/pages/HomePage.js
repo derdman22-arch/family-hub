@@ -6,6 +6,7 @@ import { fetchDigest, fetchWeather, fetchSports } from '../services/digestServic
 import { fetchEvents } from '../services/calendarService';
 import { fetchTodoStats } from '../services/todosService';
 import NotificationsBanner from '../components/NotificationsBanner';
+import { PageHeader, SectionLink, CheckCircle } from '../components/ui';
 import {
   fmt, timeOf, greeting, weatherIcon, relativeDay, calStart, calEnd,
   Section, Panel, WeekAtAGlance, EventRow, Story,
@@ -51,7 +52,7 @@ function useHomeData() {
 
 function Chip({ href, tone, children }) {
   return (
-    <a href={href} className={`shrink-0 px-3 py-1.5 rounded-full border text-xs font-medium ${tone}`}>
+    <a href={href} className={`shrink-0 inline-flex items-center min-h-[36px] px-3 rounded-full border text-xs font-medium ${tone}`}>
       {children}
     </a>
   );
@@ -60,7 +61,7 @@ function Chip({ href, tone, children }) {
 function TodayStrip({ eventsToday, overdue, dueToday }) {
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   return (
-    <div className="flex gap-2 overflow-x-auto no-scrollbar mb-5 px-1">
+    <div className="flex gap-2 overflow-x-auto no-scrollbar -mt-1 mb-5 px-1">
       <Chip href="#week" tone="bg-blue-950/50 border-blue-900 text-blue-200">
         🗓️ {eventsToday ? `${plural(eventsToday, 'event')} today` : 'Free today'}
       </Chip>
@@ -90,7 +91,7 @@ function DigestBrief({ digest, weather, sports, todayKey }) {
 
   return (
     <Section id="digest" title="Today's digest" icon="📰"
-      action={<Link to="/digest" className="text-xs text-blue-400">Read it all</Link>}>
+      action={<SectionLink to="/digest">Read it all</SectionLink>}>
       <Panel className="overflow-hidden">
         {now && (
           <Link to="/digest" className="flex items-center gap-3 px-4 py-3 bg-gradient-to-r from-sky-900/50 to-transparent border-b border-gray-800">
@@ -110,7 +111,7 @@ function DigestBrief({ digest, weather, sports, todayKey }) {
         )}
 
         {digest === undefined && <div className="h-20 animate-pulse" />}
-        {digest === null && <p className="px-4 py-3 text-sm text-gray-500">No digest yet today.</p>}
+        {digest === null && <p className="px-4 py-3 text-sm text-gray-400">No digest yet today. It arrives each morning around 6.</p>}
         {digest?.intro && (
           <Link to="/digest" className="block px-4 py-3 border-b border-gray-800">
             <p className="text-[15px] text-gray-100 leading-relaxed line-clamp-4">{digest.intro}</p>
@@ -170,26 +171,22 @@ function TodosDue({ todos, loading, onComplete, people, stats }) {
 
   return (
     <Section id="todos" title="To-dos" icon="✅"
-      action={<Link to="/todos" className="text-xs text-blue-400">All to-dos</Link>}>
+      action={<SectionLink to="/todos">All to-dos</SectionLink>}>
       <Panel className="overflow-hidden">
         {loading ? (
           <div className="h-24 animate-pulse" />
         ) : shown.length === 0 ? (
-          <p className="px-4 py-3 text-sm text-gray-500">All caught up. Nothing open.</p>
+          <p className="px-4 py-3 text-sm text-gray-400">🎉 All caught up. Nothing open.</p>
         ) : (
           <ul className="divide-y divide-gray-800">
             {shown.map((t) => {
               const due = dueInfo(t.dueDate);
               return (
                 <li key={t._id} className="flex items-center gap-3 px-4 py-2.5">
-                  <button
-                    onClick={() => onComplete(t)}
-                    className="w-6 h-6 shrink-0 rounded-full border-2 border-gray-600 hover:border-green-500 active:bg-green-600"
-                    aria-label={`Mark "${t.text}" done`}
-                  />
+                  <CheckCircle onClick={() => onComplete(t)} label={`Mark "${t.text}" done`} />
                   <div className="flex-1 min-w-0">
                     <div className="text-gray-100 truncate">{t.text}</div>
-                    <div className="text-xs text-gray-500 flex items-center gap-1.5">
+                    <div className="text-xs text-gray-400 flex items-center gap-1.5">
                       <span className="inline-block w-2 h-2 rounded-full" style={{ background: colorOf(t.assignedTo) }} />
                       {nameOf(t.assignedTo)}
                       {due && <> · <span className={DUE_TONE_CLASS[due.tone]}>{due.label}</span></>}
@@ -200,12 +197,12 @@ function TodosDue({ todos, loading, onComplete, people, stats }) {
             })}
           </ul>
         )}
-        <div className="flex items-center justify-between px-4 py-2.5 border-t border-gray-800 text-xs">
-          <Link to="/todos" className="text-gray-400">
+        <div className="flex items-center justify-between px-2 border-t border-gray-800 text-xs">
+          <Link to="/todos" className="px-2 py-3 text-gray-300 active:text-white">
             {hidden > 0 ? `${hidden} more open →` : 'Add a to-do →'}
           </Link>
           {stats && (
-            <Link to="/overview" className="text-gray-500">{doneThisWeek} done together this week ›</Link>
+            <Link to="/overview" className="px-2 py-3 text-gray-400 active:text-gray-200">{doneThisWeek} done together this week ›</Link>
           )}
         </div>
       </Panel>
@@ -228,16 +225,13 @@ export default function HomePage({ me, users }) {
 
   return (
     <div className="max-w-3xl mx-auto px-4 pt-5 pb-8">
-      <header className="mb-3 px-1">
-        <p className="text-sm text-gray-400">{greeting()}, {firstName(me)}</p>
-        <h1 className="text-2xl font-bold text-white">{fmt(new Date(), { weekday: 'long', month: 'long', day: 'numeric' })}</h1>
-      </header>
+      <PageHeader eyebrow={`${greeting()}, ${firstName(me)}`} title={fmt(new Date(), { weekday: 'long', month: 'long', day: 'numeric' })} />
 
       <TodayStrip eventsToday={calendar ? eventsToday : 0} overdue={overdue} dueToday={dueToday} />
 
       <NotificationsBanner />
 
-      <WeekAtAGlance id="week" title="Week at a glance" events={calendar} error={calendarError} todayKey={todayKey} />
+      <WeekAtAGlance id="week" title="Week at a glance" collapsible storageKey="fh_home_week_open" events={calendar} error={calendarError} todayKey={todayKey} />
       <DigestBrief digest={digest} weather={weather} sports={sports} todayKey={todayKey} />
       <TodosDue todos={todos} loading={loading} people={people} stats={stats}
         onComplete={(t) => update(t._id, { completed: true })} />

@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import { Section, Panel, SectionLink } from './ui';
 import { toDateStr, addDays } from '../utils/dates';
 
 // Pieces shared by the Digest page and the Home page
@@ -43,64 +44,99 @@ export const calEnd = (ev) => (ev.start.date
   ? toDateStr(addDays(dayFromKey(ev.end.date), -1))
   : toDateStr(new Date(new Date(ev.end.dateTime).getTime() - 1)));
 
-// ── Building blocks ──────────────────────────────────────────────────────────
+// ── Building blocks (shared with every page; see components/ui.js) ─────────────
 
-export function Section({ id, title, icon, action, children }) {
-  return (
-    <section id={id} className="scroll-mt-32 mb-7">
-      <div className="flex items-baseline justify-between mb-2.5 px-1">
-        <h2 className="text-sm font-semibold text-gray-300">
-          {icon && <span className="mr-1.5" aria-hidden="true">{icon}</span>}{title}
-        </h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-export const Panel = ({ className = '', children }) => (
-  <div className={`bg-gray-900 border border-gray-800 rounded-2xl ${className}`}>{children}</div>
-);
+export { Section, Panel } from './ui';
 
 // ── Week at a glance (the family calendar) ───────────────────────────────────
 
-export function WeekAtAGlance({ events, error, todayKey, id = 'week', title = 'Your week' }) {
-  const days = Array.from({ length: 7 }, (_, i) => toDateStr(addDays(dayFromKey(todayKey), i)));
+const eventsOn = (events, key) => events
+  .filter((ev) => calStart(ev) <= key && key <= calEnd(ev))
+  .sort((a, b) => (!!b.start.date - !!a.start.date) || String(a.start.dateTime).localeCompare(String(b.start.dateTime)));
+
+const whenOn = (ev, key) => (ev.start.date ? 'All day' : calStart(ev) < key ? 'cont.' : timeOf(ev.start.dateTime));
+
+// One line for the collapsed view: what's left today, and the week's count
+function WeekSummary({ events, todayKey, days }) {
+  const now = Date.now();
+  const today = eventsOn(events, todayKey).filter((ev) => ev.start.date || new Date(ev.end.dateTime) > now);
+  const total = new Set(days.flatMap((key) => eventsOn(events, key).map((ev) => ev.id))).size;
   return (
-    <Section id={id} title={title} icon="🗓️"
-      action={<Link to="/calendar" className="text-xs text-blue-400">Open calendar</Link>}>
+    <div className="px-4 py-3">
+      <p className="text-sm text-gray-100 truncate">
+        <span className="text-blue-300 font-medium">Today: </span>
+        {today.length === 0
+          ? <span className="text-gray-400">nothing else planned</span>
+          : today.map((ev) => `${ev.summary || '(No title)'}${ev.start.date ? '' : ` ${timeOf(ev.start.dateTime)}`}`).join(' · ')}
+      </p>
+      <p className="text-xs text-gray-400 mt-0.5">{total} event{total === 1 ? '' : 's'} in the next 7 days</p>
+    </div>
+  );
+}
+
+// collapsible: show a Hide/Show toggle; the choice is remembered on this device
+export function WeekAtAGlance({ events, error, todayKey, id = 'week', title = 'Your week', collapsible = false, storageKey = 'fh_week_open' }) {
+  const [open, setOpen] = useState(() => !collapsible || localStorage.getItem(storageKey) !== '0');
+  const days = Array.from({ length: 7 }, (_, i) => toDateStr(addDays(dayFromKey(todayKey), i)));
+
+  function toggle() {
+    setOpen((o) => {
+      localStorage.setItem(storageKey, o ? '0' : '1');
+      return !o;
+    });
+  }
+
+  const action = (
+    <div className="flex items-center gap-1">
+      {collapsible && (
+        <button type="button" onClick={toggle} aria-expanded={open} aria-controls={`${id}-body`}
+          className="-my-2 px-2 py-2.5 text-xs font-medium text-gray-400 active:text-gray-200 inline-flex items-center gap-1">
+          {open ? 'Hide' : 'Show'}
+          <svg viewBox="0 0 20 20" className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M5 7.5l5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      )}
+      <SectionLink to="/calendar">Open calendar</SectionLink>
+    </div>
+  );
+
+  return (
+    <Section id={id} title={title} icon="🗓️" action={action}>
       <Panel className="divide-y divide-gray-800 overflow-hidden">
-        {error && <p className="p-4 text-sm text-gray-500">Couldn't load the calendar: {error}</p>}
-        {!error && !events && <div className="h-56 animate-pulse" />}
-        {!error && events && days.map((key) => {
-          const list = events
-            .filter((ev) => calStart(ev) <= key && key <= calEnd(ev))
-            .sort((a, b) => (!!b.start.date - !!a.start.date) || String(a.start.dateTime).localeCompare(String(b.start.dateTime)));
-          const isToday = key === todayKey;
-          const d = dayFromKey(key);
-          return (
-            <div key={key} className={`flex gap-3 px-4 py-2.5 ${isToday ? 'bg-blue-950/40' : ''}`}>
-              <div className="w-11 shrink-0 text-center">
-                <div className={`text-[11px] uppercase tracking-wide ${isToday ? 'text-blue-300' : 'text-gray-500'}`}>
-                  {isToday ? 'Today' : fmt(d, { weekday: 'short' })}
-                </div>
-                <div className={`text-lg font-semibold leading-tight ${isToday ? 'text-white' : 'text-gray-300'}`}>{d.getDate()}</div>
-              </div>
-              <ul className="flex-1 min-w-0 self-center space-y-1">
-                {list.length === 0 && <li className="text-sm text-gray-600">Nothing planned</li>}
-                {list.map((ev) => (
-                  <li key={ev.id} className="flex gap-2 text-sm">
-                    <span className="w-14 shrink-0 text-gray-500 tabular-nums">
-                      {ev.start.date ? 'All day' : calStart(ev) < key ? 'cont.' : timeOf(ev.start.dateTime)}
-                    </span>
-                    <span className="text-gray-100 truncate">{ev.summary || '(No title)'}</span>
-                  </li>
-                ))}
-              </ul>
+        <div id={`${id}-body`}>
+          {error && <p className="p-4 text-sm text-gray-400">Couldn't load the calendar: {error}</p>}
+          {!error && !events && <div className={open ? 'h-56 animate-pulse' : 'h-16 animate-pulse'} />}
+          {!error && events && !open && <WeekSummary events={events} todayKey={todayKey} days={days} />}
+          {!error && events && open && (
+            <div className="divide-y divide-gray-800">
+              {days.map((key) => {
+                const list = eventsOn(events, key);
+                const isToday = key === todayKey;
+                const d = dayFromKey(key);
+                return (
+                  <div key={key} className={`flex gap-3 px-4 py-2.5 ${isToday ? 'bg-blue-950/40' : ''}`}>
+                    <div className="w-11 shrink-0 text-center">
+                      <div className={`text-[11px] uppercase tracking-wide ${isToday ? 'text-blue-300' : 'text-gray-400'}`}>
+                        {isToday ? 'Today' : fmt(d, { weekday: 'short' })}
+                      </div>
+                      <div className={`text-lg font-semibold leading-tight ${isToday ? 'text-white' : 'text-gray-300'}`}>{d.getDate()}</div>
+                    </div>
+                    <ul className="flex-1 min-w-0 self-center space-y-1">
+                      {list.length === 0 && <li className="text-sm text-gray-500">Nothing planned</li>}
+                      {list.map((ev) => (
+                        <li key={ev.id} className="flex gap-2 text-sm">
+                          <span className="w-14 shrink-0 text-gray-400 tabular-nums">{whenOn(ev, key)}</span>
+                          <span className="text-gray-100 truncate">{ev.summary || '(No title)'}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
             </div>
-          );
-        })}
+          )}
+        </div>
       </Panel>
     </Section>
   );
