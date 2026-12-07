@@ -12,6 +12,7 @@ import {
   fmt, timeOf, greeting, weatherIcon, relativeDay, calStart, calEnd,
   Section, Panel, WeekAtAGlance, EventRow, Story, WeatherHeadsUp,
 } from '../components/DigestParts';
+import { repeatLabel } from '../utils/repeat';
 import { toDateStr, addDays, daysUntil, dueInfo, DUE_TONE_CLASS, sortOpenTodos } from '../utils/dates';
 
 // Home answers "what does our family need to know right now?" in one scroll:
@@ -198,6 +199,7 @@ function TodosDue({ todos, loading, onComplete, people, stats }) {
                       <span className="inline-block w-2 h-2 rounded-full" style={{ background: colorOf(t.assignedTo) }} />
                       {nameOf(t.assignedTo)}
                       {due && <> · <span className={DUE_TONE_CLASS[due.tone]}>{due.label}</span></>}
+                      {t.repeat && <> · <span className="text-violet-300">↻ {repeatLabel(t.repeat)}</span></>}
                     </div>
                   </div>
                 </li>

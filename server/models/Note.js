@@ -18,6 +18,16 @@ const noteSchema = new mongoose.Schema(
     assignedTo:  { type: String, default: null },
     completedAt: { type: Date, default: null },
     completedBy: { type: userRefSchema, default: null },
+    // { every: 2, unit: 'month' }: checking it off creates the next one
+    repeat: {
+      type: new mongoose.Schema({
+        every: { type: Number, min: 1, max: 99 },
+        unit:  { type: String, enum: ['day', 'week', 'month', 'year'] },
+      }, { _id: false }),
+      default: null,
+    },
+    // The copy created when this repeating to-do was checked off (removed if it's unchecked)
+    nextId:      { type: String, default: null },
     createdBy:   { type: userRefSchema, required: true },
   },
   { timestamps: true }
