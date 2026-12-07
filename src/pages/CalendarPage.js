@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { PageHeader, Button, ErrorNote } from '../components/ui';
 import { useCalendar } from '../hooks/useCalendar';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -332,7 +333,7 @@ function EventFormModal({ event, defaultDate, onClose, onSave }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-6 pt-6 pb-4">
-          <h2 className="text-white font-bold text-lg">{event ? 'Edit Event' : 'Add Event'}</h2>
+          <h2 className="text-white font-bold text-lg">{event ? 'Edit event' : 'Add event'}</h2>
           <button
             onClick={onClose}
             className="text-gray-500 hover:text-white transition-colors"
@@ -459,7 +460,7 @@ function EventFormModal({ event, defaultDate, onClose, onSave }) {
               disabled={saving || !title.trim()}
               className="flex-1 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium transition-colors"
             >
-              {saving ? 'Saving…' : event ? 'Save' : 'Add Event'}
+              {saving ? 'Saving…' : event ? 'Save' : 'Add event'}
             </button>
           </div>
         </form>
@@ -1081,18 +1082,24 @@ function viewTitle(view, anchor, rangeStart) {
   return formatWeekRange(rangeStart);
 }
 
+const Chevron = ({ dir }) => (
+  <svg viewBox="0 0 20 20" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <path d={dir === 'left' ? 'M12.5 4.5L7 10l5.5 5.5' : 'M7.5 4.5L13 10l-5.5 5.5'} strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 function CalendarToolbar({ view, anchor, rangeStart, rangeEnd, onView, onPrev, onNext, onToday }) {
   const now = new Date();
   const showsToday = now >= rangeStart && now < rangeEnd;
   return (
     <div className="flex flex-col md:flex-row md:items-center gap-3 mb-4">
       <div className="flex items-center gap-2 flex-1">
-        <button onClick={onPrev} className="text-gray-400 hover:text-white w-9 h-9 rounded-lg hover:bg-gray-800" aria-label={`Previous ${view}`}>←</button>
+        <button onClick={onPrev} className="text-gray-300 hover:text-white w-11 h-11 rounded-xl hover:bg-gray-800 active:bg-gray-800 flex items-center justify-center" aria-label={`Previous ${view}`}><Chevron dir="left" /></button>
         <h2 className="text-white font-semibold text-center flex-1 md:flex-none md:min-w-[200px]">{viewTitle(view, anchor, rangeStart)}</h2>
-        <button onClick={onNext} className="text-gray-400 hover:text-white w-9 h-9 rounded-lg hover:bg-gray-800" aria-label={`Next ${view}`}>→</button>
+        <button onClick={onNext} className="text-gray-300 hover:text-white w-11 h-11 rounded-xl hover:bg-gray-800 active:bg-gray-800 flex items-center justify-center" aria-label={`Next ${view}`}><Chevron dir="right" /></button>
         <button
           onClick={onToday}
-          className={`text-xs px-2.5 py-1.5 rounded-lg border transition-colors ${
+          className={`text-xs font-medium min-h-[36px] px-3 rounded-xl border transition-colors ${
             showsToday ? 'invisible' : 'text-blue-400 bg-blue-900/30 border-blue-700/40 hover:text-blue-300'
           }`}
         >
@@ -1106,7 +1113,7 @@ function CalendarToolbar({ view, anchor, rangeStart, rangeEnd, onView, onPrev, o
             role="tab"
             aria-selected={view === id}
             onClick={() => onView(id)}
-            className={`flex-1 md:flex-none px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+            className={`flex-1 md:flex-none px-4 min-h-[40px] rounded-lg text-sm font-medium transition-colors ${
               view === id ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white'
             }`}
           >
@@ -1148,15 +1155,11 @@ export default function CalendarPage() {
   return (
     <div className="min-h-screen bg-gray-950 text-white">
       <div className="max-w-7xl mx-auto px-4 py-5 md:py-8">
-        <div className="flex items-center justify-between mb-4 md:mb-6">
-          <h1 className="text-2xl font-bold">Calendar</h1>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors"
-          >
-            <span className="text-base leading-none">+</span> Add Event
-          </button>
-        </div>
+        <PageHeader
+          title="Calendar"
+          subtitle="The shared family Google Calendar"
+          action={<Button size="sm" onClick={() => setShowAddModal(true)}>+ Add event</Button>}
+        />
         <CalendarToolbar
           view={view}
           anchor={anchor}
@@ -1167,11 +1170,7 @@ export default function CalendarPage() {
           onNext={next}
           onToday={goToToday}
         />
-        {error && (
-          <div className="bg-red-900/40 border border-red-800 text-red-300 rounded-xl px-4 py-3 text-sm mb-4">
-            Error loading calendar: {error.message}
-          </div>
-        )}
+        <ErrorNote>{error && `Couldn't load the calendar: ${error.message}`}</ErrorNote>
         {view === 'day' && (
           <DayView events={events} day={anchor} loading={loading} onSelectEvent={setSelectedEvent} />
         )}

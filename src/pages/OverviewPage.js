@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
+import { PageHeader, Section, Panel, ErrorNote } from '../components/ui';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { fetchTodoStats } from '../services/todosService';
 import { toDateStr, addDays, todayStr, dueKey } from '../utils/dates';
@@ -40,13 +41,9 @@ function useTodoStats() {
 
 function Card({ title, action, children }) {
   return (
-    <section className="bg-gray-900 border border-gray-800 rounded-2xl p-4 mb-4">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-xs font-semibold text-gray-400 uppercase tracking-widest">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
+    <Section title={title} action={action}>
+      <Panel className="p-4">{children}</Panel>
+    </Section>
   );
 }
 
@@ -90,7 +87,7 @@ function CompletionsChart({ days, people, colorOf }) {
         {days.map((d, i) => (
           <div
             key={d.key}
-            className={`flex-1 text-center text-[11px] ${d.isToday ? 'text-white font-semibold' : i === selected ? 'text-gray-300' : 'text-gray-600'}`}
+            className={`flex-1 text-center text-[11px] ${d.isToday ? 'text-white font-semibold' : i === selected ? 'text-gray-300' : 'text-gray-500'}`}
           >
             {d.initial}
           </div>
@@ -150,12 +147,12 @@ export default function OverviewPage({ me, users }) {
   return (
     <div className="min-h-screen bg-gray-950 text-white">
       <div className="max-w-3xl mx-auto px-4 py-5">
-        <Link to="/" className="text-sm text-blue-400">‹ Home</Link>
-        <h1 className="text-xl font-bold mt-1 mb-4">How we're doing</h1>
+        <Link to="/" className="inline-flex items-center -ml-1 px-1 py-2 text-sm text-blue-400">‹ Home</Link>
+        <PageHeader title="How we're doing" subtitle="To-dos the two of you have finished" />
 
         <Card title="Done together">
           {statsError ? (
-            <p className="text-sm text-gray-500">{statsError}</p>
+            <ErrorNote className="">{statsError}</ErrorNote>
           ) : !stats ? (
             <div className="h-40 bg-gray-800/50 rounded-lg animate-pulse" />
           ) : (

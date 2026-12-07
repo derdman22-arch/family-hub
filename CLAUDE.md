@@ -48,7 +48,7 @@ Copy `.env.example` → `.env.local` (frontend) and `server/.env.example` → `s
 
 **Routing** — `AppShell` in `App.js`: `/` Home (week at a glance, digest in brief, to-dos due; reuses `components/DigestParts.js`), `/calendar`, `/todos`, `/grocery`, `/digest`, `/overview` (to-do stats, linked from Home, not in the nav). The "Family Hub" logo links to `/`. Unknown paths redirect to `/`.
 
-**Styling** — Tailwind CSS v3, dark theme (`bg-gray-950` base). No CSS modules; all styles are utility classes inline. `src/index.css` holds the Tailwind directives plus a few global rules.
+**Styling** — Tailwind CSS v3, dark theme (`bg-gray-950` base). No CSS modules; all styles are utility classes inline. Shared pieces live in `src/components/ui.js` (`PageHeader`, `Section`/`Panel`, `SectionLink`, `Button`, `inputClass`, `EmptyState`, `ErrorNote`, `SkeletonRows`, `CheckCircle`): use them so pages stay consistent. Tap targets are at least 44px (36px for small chips); small text on cards is `text-gray-400` or lighter for contrast. Tab-bar icons are SVGs in `components/layout/NavIcons.js`. `src/index.css` holds the Tailwind directives plus a few global rules.
 
 **Mobile** — The `md` breakpoint (768px) is the phone/desktop switch. Below it, `NavBar` shows a fixed bottom tab bar and the Calendar week renders as a per-day agenda list (the week summary is desktop-only). `AppShell` pads the bottom of the page to clear the tab bar, and fixed-position elements use `env(safe-area-inset-bottom)` for the iPhone home bar. Inputs are forced to 16px on small screens to stop iOS Safari zooming on focus.
 
