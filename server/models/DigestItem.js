@@ -23,6 +23,8 @@ const digestItemSchema = new mongoose.Schema(
     venue:        { type: String, default: '' },
     // Near the family's home: their ZIP code or neighborhoods (see docs/digest-agent.md)
     nearHome:     { type: Boolean, default: false },
+    // The watch-list entry this matches (a WatchItem id), if any
+    watchId:      { type: String, default: null },
   },
   { timestamps: true }
 );

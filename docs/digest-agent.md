@@ -24,6 +24,15 @@ neighborhoods or that ZIP code. Mark any story or event located there, or about
 those neighborhoods, with `"nearHome": true`, and include it even if it's small
 (a neighborhood association meeting, road work, a new business, a crime alert).
 
+**Watch list.** First fetch the family's watch list:
+`GET $DIGEST_API_URL/api/digest/watch/agent` with the same `Authorization` header
+as posting. It returns `[{"id": "...", "text": "Stick Figure"}, ...]`: topics,
+artists or places to look out for. Search for each (news from the last week,
+and for artists or performers, upcoming shows in the Tampa Bay area). Include
+every real match, tagged with `"watchId": "<that entry's id>"`, even when it
+isn't otherwise newsworthy. Don't include something just because it is loosely
+related. A new match sends the family a push notification, so be accurate.
+
 Choose 10 to 16 items (news and events together) that matter most to a household living in St. Pete,
 in this order of priority:
 
@@ -78,7 +87,8 @@ POST JSON to `$DIGEST_API_URL/api/digest/ingest` with the header
       "eventDate": "2026-12-12",
       "eventTime": "6 PM",
       "venue": "North Straub Park",
-      "nearHome": false
+      "nearHome": false,
+      "watchId": null
     }
   ]
 }

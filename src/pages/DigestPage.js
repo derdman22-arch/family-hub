@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { fetchDigest, fetchWeather, fetchSports } from '../services/digestService';
+import { fetchDigest, fetchWeather, fetchSports, fetchWatchList, addWatch, removeWatch } from '../services/digestService';
 import { fetchEvents } from '../services/calendarService';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { toDateStr, addDays } from '../utils/dates';
@@ -132,6 +132,91 @@ function Teams({ recent, upcoming }) {
   );
 }
 
+// ── Watch list ───────────────────────────────────────────────────────────────
+
+function WatchList({ watch, setWatch, matches, todayKey }) {
+  const [text, setText] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState(null);
+  const byId = new Map((watch || []).map((w) => [w.id, w]));
+
+  async function handleAdd(e) {
+    e.preventDefault();
+    const value = text.trim();
+    if (!value) return;
+    setError(null);
+    try {
+      const w = await addWatch(value);
+      setWatch((list) => [...(list || []), w]);
+      setText('');
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleRemove(id) {
+    setWatch((list) => list.filter((w) => w.id !== id));
+    try { await removeWatch(id); } catch (err) { setError(err.message); }
+  }
+
+  return (
+    <Section id="watch" title="Watch list" icon="👀"
+      action={<button onClick={() => setEditing((v) => !v)} className="text-xs text-blue-400">{editing ? 'Done' : 'Edit'}</button>}>
+      <Panel className="overflow-hidden border-violet-900/60">
+        {matches.length > 0 ? (
+          <ul className="divide-y divide-gray-800">
+            {matches.map((i) => (
+              <li key={i.url}>
+                <div className="px-4 pt-3 -mb-2">
+                  <span className="inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-900/50 text-violet-200">
+                    {byId.get(i.watchId)?.text || 'Watch list'}
+                  </span>
+                </div>
+                <ul>{i.eventDate ? <EventRow item={i} todayKey={todayKey} /> : <Story item={i} />}</ul>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="px-4 pt-3 text-sm text-gray-500">
+            {watch && watch.length ? 'Nothing new on your watch list today.' : 'Add topics, artists or places, and the digest will look for them every morning.'}
+          </p>
+        )}
+
+        <div className={`px-4 pb-3 ${matches.length ? 'pt-3 border-t border-gray-800' : 'pt-2'}`}>
+          <div className="flex flex-wrap gap-1.5">
+            {(watch || []).map((w) => (
+              <span key={w.id} className="inline-flex items-center gap-1 text-xs pl-2.5 pr-1.5 py-1 rounded-full bg-gray-800 text-gray-300">
+                {w.text}
+                {editing && (
+                  <button onClick={() => handleRemove(w.id)} aria-label={`Stop watching ${w.text}`} className="w-4 h-4 rounded-full text-gray-400 hover:text-white leading-none">×</button>
+                )}
+              </span>
+            ))}
+          </div>
+          {(editing || !(watch && watch.length)) && (
+            <form onSubmit={handleAdd} className="flex gap-2 mt-2.5">
+              <input
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                maxLength={120}
+                placeholder="e.g. Stick Figure, data centers, Flock cameras"
+                className="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+              />
+              <button type="submit" disabled={!text.trim()} className="px-3 py-2 rounded-xl bg-blue-600 text-sm font-medium text-white disabled:bg-gray-800 disabled:text-gray-500">
+                Add
+              </button>
+            </form>
+          )}
+          {error && <p className="text-xs text-red-400 mt-2">{error}</p>}
+          {(editing || !(watch && watch.length)) && (
+            <p className="text-[11px] text-gray-600 mt-2">New entries are searched starting with the next morning's digest. Matches also send a notification.</p>
+          )}
+        </div>
+      </Panel>
+    </Section>
+  );
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function DigestPage() {
@@ -142,6 +227,7 @@ export default function DigestPage() {
   const [error, setError] = useState(null);
   const [weatherError, setWeatherError] = useState(null);
   const [calendarError, setCalendarError] = useState(null);
+  const [watch, setWatch] = useState(null);
   const todayKey = toDateStr(new Date());
 
   const load = useCallback(() => {
@@ -150,6 +236,7 @@ export default function DigestPage() {
     fetchDigest().then((d) => { setDigest(d); setError(null); }).catch((err) => setError(err.message));
     fetchWeather().then((w) => { setWeather(w); setWeatherError(null); }).catch((err) => setWeatherError(err.message));
     fetchSports().then(setSports).catch(() => {}); // the card just stays hidden
+    fetchWatchList().then(setWatch).catch(() => setWatch([]));
     fetchEvents(start, addDays(start, 7))
       .then((evs) => { setCalendar(evs); setCalendarError(null); })
       .catch((err) => setCalendarError(err.message));
@@ -159,8 +246,10 @@ export default function DigestPage() {
 
   const items = digest?.items || [];
   // Dated events still to come (or still running) go in "Around town"
-  const near = items.filter((i) => i.nearHome && (!i.eventDate || (i.eventEndDate || i.eventDate) >= todayKey));
-  const rest = items.filter((i) => !i.nearHome);
+  const upcoming = (i) => !i.eventDate || (i.eventEndDate || i.eventDate) >= todayKey;
+  const watchMatches = items.filter((i) => i.watchId && upcoming(i));
+  const near = items.filter((i) => !i.watchId && i.nearHome && upcoming(i));
+  const rest = items.filter((i) => !i.watchId && !i.nearHome);
   const events = rest
     .filter((i) => i.eventDate && (i.eventEndDate || i.eventDate) >= todayKey)
     .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
@@ -169,6 +258,7 @@ export default function DigestPage() {
 
   const links = [
     { id: 'weather', label: 'Weather' },
+    { id: 'watch', label: 'Watch list' },
     near.length && { id: 'near', label: 'Near home' },
     { id: 'week', label: 'Your week' },
     events.length && { id: 'events', label: 'Around town' },
@@ -202,6 +292,8 @@ export default function DigestPage() {
           <p className="text-[15px] text-gray-100 leading-relaxed">{digest.intro}</p>
         </div>
       )}
+
+      <WatchList watch={watch} setWatch={setWatch} matches={watchMatches} todayKey={todayKey} />
 
       {near.length > 0 && (
         <Section id="near" title="Near home" icon="🏡">
