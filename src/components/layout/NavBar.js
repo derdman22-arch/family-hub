@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 
 const NAV_ITEMS = [
-  { label: 'To-dos',   path: '/',         icon: '✅' },
+  { label: 'Home',     path: '/',         icon: '🏠' },
   { label: 'Calendar', path: '/calendar', icon: '📅' },
+  { label: 'To-dos',   path: '/todos',    icon: '✅' },
   { label: 'Grocery',  path: '/grocery',  icon: '🛒' },
   { label: 'Digest',   path: '/digest',   icon: '📰' },
-  { label: 'Overview', path: '/overview', icon: '📊' },
 ];
 
 export default function NavBar({ user, onSignOut }) {
@@ -19,7 +19,7 @@ export default function NavBar({ user, onSignOut }) {
       <nav className="bg-gray-900 border-b border-gray-800 sticky top-0 z-40 pt-[env(safe-area-inset-top)]">
         <div className="max-w-3xl mx-auto px-4 flex items-center justify-between h-14">
           <div className="flex items-center gap-1">
-            <span className="text-white font-bold text-lg mr-4 shrink-0">Family Hub</span>
+            <Link to="/" className="text-white font-bold text-lg mr-4 shrink-0">Family Hub</Link>
             {/* Desktop links — phones use the bottom tab bar below */}
             {NAV_ITEMS.map((item) => (
               <Link

@@ -1,10 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { useTodos } from '../hooks/useTodos';
-import { useCalendar } from '../hooks/useCalendar';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { fetchTodoStats } from '../services/todosService';
-import { toDateStr, addDays, todayStr, dueKey, daysUntil, dueInfo, DUE_TONE_CLASS, sortOpenTodos } from '../utils/dates';
+import { toDateStr, addDays, todayStr, dueKey } from '../utils/dates';
 
 // Each person keeps the same color everywhere (validated for contrast and
 // color-blind separation on the dark card background)
@@ -49,15 +47,6 @@ function Card({ title, action, children }) {
       </div>
       {children}
     </section>
-  );
-}
-
-function Tile({ label, value, tone }) {
-  return (
-    <Link to="/" className="flex-1 bg-gray-800/60 rounded-xl px-3 py-3 text-center active:bg-gray-800">
-      <div className={`text-2xl font-bold ${value > 0 ? tone : 'text-gray-500'}`}>{value}</div>
-      <div className="text-xs text-gray-400 mt-0.5">{label}</div>
-    </Link>
   );
 }
 
@@ -121,35 +110,15 @@ function CompletionsChart({ days, people, colorOf }) {
 }
 
 export default function OverviewPage({ me, users }) {
-  const { todos, loading, update } = useTodos(me.id);
-  const { events, loading: calLoading, error: calError } = useCalendar('day');
-  const { stats, error: statsError, reload: reloadStats } = useTodoStats();
+  const { stats, error: statsError } = useTodoStats();
   const people = users.length ? users : [me];
   const colorOf = (id) => {
     const i = people.findIndex((p) => p.id === id);
     return PERSON_COLORS[i] || OTHER_COLOR;
   };
-  const nameOf = (id) => (id === null ? 'Anyone' : firstName(people.find((p) => p.id === id)));
-
-  // ── Needs attention ──
-  const open = todos.filter((t) => !t.completedAt);
-  const overdue = open.filter((t) => daysUntil(t.dueDate) < 0);
-  const dueToday = open.filter((t) => daysUntil(t.dueDate) === 0);
-  const dueThisWeek = open.filter((t) => { const d = daysUntil(t.dueDate); return d !== null && d >= 0 && d < 7; });
-  const urgent = sortOpenTodos([...overdue, ...dueToday]);
-
-  async function complete(todo) {
-    await update(todo._id, { completed: true });
-    reloadStats();
-  }
-
-  // ── Today's calendar ──
-  const today = todayStr();
-  const todaysEvents = events
-    .filter((ev) => (ev.start.date ? ev.start.date <= today && ev.end.date > today : toDateStr(new Date(ev.start.dateTime)) === today))
-    .sort((a, b) => (a.start.dateTime || '').localeCompare(b.start.dateTime || ''));
 
   // ── Done together ──
+  const today = todayStr();
   const now = new Date();
   const weekStart = toDateStr(addDays(now, -now.getDay()));
   const lastWeekStart = toDateStr(addDays(now, -now.getDay() - 7));
@@ -181,67 +150,8 @@ export default function OverviewPage({ me, users }) {
   return (
     <div className="min-h-screen bg-gray-950 text-white">
       <div className="max-w-3xl mx-auto px-4 py-5">
-        <h1 className="text-xl font-bold mb-4">
-          {now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-        </h1>
-
-        <Card title="Needs attention">
-          <div className="flex gap-2 mb-3">
-            <Tile label="Overdue" value={overdue.length} tone="text-red-400" />
-            <Tile label="Due today" value={dueToday.length} tone="text-amber-400" />
-            <Tile label="Next 7 days" value={dueThisWeek.length} tone="text-blue-300" />
-          </div>
-          {loading ? (
-            <div className="h-10 bg-gray-800/50 rounded-lg animate-pulse" />
-          ) : urgent.length === 0 ? (
-            <p className="text-sm text-gray-500">Nothing overdue or due today.</p>
-          ) : (
-            <ul className="divide-y divide-gray-800">
-              {urgent.map((t) => {
-                const due = dueInfo(t.dueDate);
-                return (
-                  <li key={t._id} className="flex items-center gap-3 py-2.5">
-                    <button
-                      onClick={() => complete(t)}
-                      className="w-6 h-6 shrink-0 rounded-full border-2 border-gray-600 hover:border-green-500"
-                      aria-label={`Mark "${t.text}" done`}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-gray-100 truncate">{t.text}</div>
-                      <div className="text-xs text-gray-500 flex items-center gap-1.5">
-                        <PersonDot color={colorOf(t.assignedTo)} />
-                        {nameOf(t.assignedTo)} · <span className={DUE_TONE_CLASS[due.tone]}>{due.label}</span>
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
-
-        <Card title="On the calendar today" action={<Link to="/calendar" className="text-xs text-blue-400">Week →</Link>}>
-          {calLoading ? (
-            <div className="h-10 bg-gray-800/50 rounded-lg animate-pulse" />
-          ) : calError ? (
-            <p className="text-sm text-gray-500">Calendar unavailable right now.</p>
-          ) : todaysEvents.length === 0 ? (
-            <p className="text-sm text-gray-500">Nothing scheduled today.</p>
-          ) : (
-            <ul className="space-y-2">
-              {todaysEvents.map((ev) => (
-                <li key={ev.id} className="flex gap-3 text-sm">
-                  <span className="w-16 shrink-0 text-gray-400">
-                    {ev.start.dateTime
-                      ? new Date(ev.start.dateTime).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-                      : 'All day'}
-                  </span>
-                  <span className="text-gray-100 truncate">{ev.summary || '(No title)'}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        <Link to="/" className="text-sm text-blue-400">‹ Home</Link>
+        <h1 className="text-xl font-bold mt-1 mb-4">How we're doing</h1>
 
         <Card title="Done together">
           {statsError ? (

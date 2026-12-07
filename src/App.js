@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import NavBar from './components/layout/NavBar';
 import SignInScreen from './components/auth/SignInScreen';
+import HomePage from './pages/HomePage';
 import TodosPage from './pages/TodosPage';
 import CalendarPage from './pages/CalendarPage';
 import GroceryPage from './pages/GroceryPage';
@@ -31,7 +32,8 @@ function AppShell({ session, onSignOut }) {
       {/* Bottom padding clears the fixed tab bar on phones */}
       <div className="bg-gray-950 pb-[calc(4rem_+_env(safe-area-inset-bottom))] md:pb-0">
         <Routes>
-          <Route path="/" element={<TodosPage me={me} users={users} />} />
+          <Route path="/" element={<HomePage me={me} users={users} />} />
+          <Route path="/todos" element={<TodosPage me={me} users={users} />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/grocery" element={<GroceryPage me={me} />} />
           <Route path="/digest" element={<DigestPage />} />
