@@ -15,6 +15,14 @@ const digestItemSchema = new mongoose.Schema(
     category:    { type: String, enum: CATEGORIES, default: 'news' },
     publishedAt: { type: Date, default: null },
     order:       { type: Number, default: 0 },        // the agent's ranking within the day
+    // For events: the day(s) it happens (YYYY-MM-DD, St. Pete time), a free-text
+    // time ("7 PM", "10 AM–4 PM") and where
+    eventDate:    { type: String, default: null },
+    eventEndDate: { type: String, default: null },
+    eventTime:    { type: String, default: '' },
+    venue:        { type: String, default: '' },
+    // Near the family's home: their ZIP code or neighborhoods (see docs/digest-agent.md)
+    nearHome:     { type: Boolean, default: false },
   },
   { timestamps: true }
 );
