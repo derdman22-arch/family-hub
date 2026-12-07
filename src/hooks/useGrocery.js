@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   fetchGrocery, addGroceryItem, patchGroceryItem, deleteGroceryItem, clearCheckedGrocery,
-  fetchGroceryLists, createGroceryList,
+  fetchGroceryLists, createGroceryList, fetchGrocerySuggestions, skipGrocerySuggestion,
 } from '../services/groceryService';
 import { useLiveRefresh } from './useLiveRefresh';
 
@@ -9,6 +9,7 @@ import { useLiveRefresh } from './useLiveRefresh';
 export function useGrocery(me) {
   const [items, setItems] = useState([]);
   const [lists, setLists] = useState([]); // newest (current) first
+  const [suggestions, setSuggestions] = useState([]); // "probably due" items
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -20,6 +21,8 @@ export function useGrocery(me) {
       const nextLists = await fetchGroceryLists();
       setItems(nextItems);
       setLists(nextLists);
+      // Suggestions are extra: a failure there shouldn't break the list
+      fetchGrocerySuggestions().then(setSuggestions).catch(() => {});
     } catch (err) {
       setError(err.message);
     } finally {
@@ -43,9 +46,33 @@ export function useGrocery(me) {
     }
   }
 
-  async function add(text) {
-    const item = await addGroceryItem(text);
+  async function add(text, group) {
+    const item = await addGroceryItem(text, group);
     setItems((prev) => [...prev, item]);
+    const typed = text.trim().toLowerCase();
+    setSuggestions((prev) => prev.filter((s) => s.text.toLowerCase() !== typed));
+  }
+
+  // Tap a suggestion: it goes on the list in its usual group
+  async function addSuggestion(s) {
+    setSuggestions((prev) => prev.filter((x) => x.key !== s.key));
+    try {
+      await add(s.text, s.group);
+    } catch (err) {
+      setError(err.message);
+      load();
+    }
+  }
+
+  // Not needed this time: hidden for the family for a few days
+  async function skipSuggestion(s) {
+    setSuggestions((prev) => prev.filter((x) => x.key !== s.key));
+    try {
+      await skipGrocerySuggestion(s.key, s.everyDays);
+    } catch (err) {
+      setError(err.message);
+      load();
+    }
   }
 
   const toggle = (item) => run(
@@ -79,5 +106,8 @@ export function useGrocery(me) {
     await load();
   }
 
-  return { items, lists, loading, error, add, toggle, setGroup, remove, clearChecked, newList };
+  return {
+    items, lists, suggestions, loading, error,
+    add, addSuggestion, skipSuggestion, toggle, setGroup, remove, clearChecked, newList,
+  };
 }
