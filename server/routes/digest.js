@@ -37,7 +37,7 @@ function validate(body) {
   const date = str(body.date, 10);
   if (!isDay(date)) return { error: 'date must be YYYY-MM-DD' };
   if (!Array.isArray(body.items) || body.items.length === 0) return { error: 'items must be a non-empty array' };
-  if (body.items.length > 30) return { error: 'At most 30 items' };
+  if (body.items.length > 40) return { error: 'At most 40 items' };
 
   const items = [];
   const seen = new Set();
@@ -114,6 +114,17 @@ async function alertWatchMatches(matches, watched) {
 }
 
 // GET /api/digest/watch/agent — the watch list, for the digest agent
+// GET /api/digest/agent/instructions — the scheduled task reads its full
+// instructions (server/digest-agent.md) here at the start of every run, so
+// changing that file and deploying changes the next run without touching the task.
+const AGENT_DOC = require('path').join(__dirname, '..', 'digest-agent.md');
+router.get('/agent/instructions', requireIngestToken, (req, res) => {
+  require('fs').readFile(AGENT_DOC, 'utf8', (err, text) => {
+    if (err) return res.status(500).json({ error: 'Instructions are missing on the server' });
+    res.type('text/markdown').send(text);
+  });
+});
+
 router.get('/watch/agent', requireIngestToken, async (req, res) => {
   const list = await WatchItem.find({}, 'text').sort({ createdAt: 1 }).lean();
   res.json(list.map((w) => ({ id: w._id, text: w.text })));
