@@ -37,13 +37,14 @@ Copy `.env.example` → `.env.local` (frontend) and `server/.env.example` → `s
 - `/api/grocery` — one shared list (`GroceryItem`)
 - `/api/push` — VAPID public key, subscribe/unsubscribe (`PushSubscription`, one per device)
 - `/api/users` — family members, for the per-person to-do tabs
+- `/api/digest` — the St. Pete Daily Digest. `lib/digest/collect.js` pulls local RSS feeds (St. Pete Rising, St. Pete Catalyst, I Love the Burg) and ESPN team schedules (Bucs, Lightning, Magic, Rays), saves new stories to `digestitems` (keyed on link), has `editor.js` pick and summarize the day's stories (Claude when `ANTHROPIC_API_KEY` is set, keyword rules otherwise) and writes that day's `digests` document. `schedule.js` runs it daily at `DIGEST_HOUR` Eastern inside the web service (off when unset); `POST /api/digest/refresh` and `scripts/collectDigest.js` run it on demand. `/api/digest/weather` is a live National Weather Service forecast, cached 30 minutes
 - `/api/health`
 
 **Frontend data layer** — `services/` are thin async functions over `services/api.js` (adds the JWT, handles 401s); `hooks/` wrap them in React state. `useLiveRefresh` reloads data when the app returns to the foreground or the service worker relays a push (`{ type: 'refresh' }`). To-do and grocery changes are applied optimistically and reloaded on failure.
 
 **PWA / push** — `public/sw.js` is a plain service worker (no offline caching): shows notifications, sets the app badge from the push payload, and focuses the app on tap. `services/pushService.js` registers it, subscribes (permission must be requested directly from a tap on iOS), re-syncs the subscription on launch, and unsubscribes on sign-out. iOS only supports push for apps added to the Home Screen (16.4+); `NotificationsBanner` explains that in Safari.
 
-**Routing** — `AppShell` in `App.js`: `/` To-dos, `/calendar`, `/grocery`. Unknown paths redirect to `/`.
+**Routing** — `AppShell` in `App.js`: `/` To-dos, `/calendar`, `/grocery`, `/digest`, `/overview`. Unknown paths redirect to `/`.
 
 **Styling** — Tailwind CSS v3, dark theme (`bg-gray-950` base). No CSS modules; all styles are utility classes inline. `src/index.css` holds the Tailwind directives plus a few global rules.
 

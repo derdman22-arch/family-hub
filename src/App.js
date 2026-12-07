@@ -6,6 +6,7 @@ import TodosPage from './pages/TodosPage';
 import CalendarPage from './pages/CalendarPage';
 import GroceryPage from './pages/GroceryPage';
 import OverviewPage from './pages/OverviewPage';
+import DigestPage from './pages/DigestPage';
 import { api, getSession, clearSession } from './services/api';
 import { completeGoogleSignIn } from './services/authService';
 import {
@@ -33,6 +34,7 @@ function AppShell({ session, onSignOut }) {
           <Route path="/" element={<TodosPage me={me} users={users} />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/grocery" element={<GroceryPage />} />
+          <Route path="/digest" element={<DigestPage />} />
           <Route path="/overview" element={<OverviewPage me={me} users={users} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
