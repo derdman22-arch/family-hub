@@ -24,7 +24,7 @@ Copy `.env.example` → `.env.local` (frontend) and `server/.env.example` → `s
 
 **Frontend** — only `REACT_APP_GOOGLE_CLIENT_ID` (ships in the public bundle; never put secrets in `REACT_APP_*`).
 
-**Server** (`server/.env`, Render dashboard in production): `MONGODB_URI` (Atlas `prod` database, direct non-SRV format), `JWT_SECRET`, `GOOGLE_CLIENT_ID` (must equal the frontend's), `GOOGLE_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` (32 bytes base64; encrypts stored refresh tokens), `GOOGLE_CALENDAR_ID`, `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` (web push; optional — push is disabled without them), `CLIENT_ORIGIN` (comma-separated allowed origins), `PORT`. The server refuses to start without the first five.
+**Server** (`server/.env`, Render dashboard in production): `MONGODB_URI` (Atlas `prod` database, direct non-SRV format), `JWT_SECRET`, `GOOGLE_CLIENT_ID` (must equal the frontend's), `GOOGLE_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` (32 bytes base64; encrypts stored refresh tokens), `GOOGLE_CALENDAR_ID`, `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` (web push; optional — push is disabled without them), `CLIENT_ORIGIN` (comma-separated allowed origins), `PORT`, `DIGEST_INGEST_TOKEN` (optional; turns on digest posting). The server refuses to start without the first five.
 
 ## Architecture
 
@@ -37,13 +37,14 @@ Copy `.env.example` → `.env.local` (frontend) and `server/.env.example` → `s
 - `/api/grocery` — shared grocery lists (`GroceryList`, `GroceryItem`). Items record who checked them off (`checkedBy`) and a store section (`group`, keys in `lib/groceryGroups.js`, mirrored in `src/utils/groceryGroups.js`). New items reuse the section the same text was last filed under, else a keyword guess
 - `/api/push` — VAPID public key, subscribe/unsubscribe (`PushSubscription`, one per device)
 - `/api/users` — family members, for the per-person to-do tabs
+- `/api/digest` — the St. Pete Daily Digest. A scheduled Claude task (instructions in `docs/digest-agent.md`) posts each morning's stories to `POST /api/digest/ingest`, authorized by the `DIGEST_INGEST_TOKEN` bearer token (not a user JWT); the day's digest goes in `digests` and its stories in `digestitems`, and reposting a date replaces it. `/api/digest/weather` (National Weather Service, cached 30 minutes) and `/api/digest/sports` (ESPN team schedules for the Bucs, Lightning, Magic and Rays, cached 15 minutes) are fetched live
 - `/api/health`
 
 **Frontend data layer** — `services/` are thin async functions over `services/api.js` (adds the JWT, handles 401s); `hooks/` wrap them in React state. `useLiveRefresh` reloads data when the app returns to the foreground or the service worker relays a push (`{ type: 'refresh' }`). To-do and grocery changes are applied optimistically and reloaded on failure.
 
 **PWA / push** — `public/sw.js` is a plain service worker (no offline caching): shows notifications, sets the app badge from the push payload, and focuses the app on tap. `services/pushService.js` registers it, subscribes (permission must be requested directly from a tap on iOS), re-syncs the subscription on launch, and unsubscribes on sign-out. iOS only supports push for apps added to the Home Screen (16.4+); `NotificationsBanner` explains that in Safari.
 
-**Routing** — `AppShell` in `App.js`: `/` To-dos, `/calendar`, `/grocery`. Unknown paths redirect to `/`.
+**Routing** — `AppShell` in `App.js`: `/` To-dos, `/calendar`, `/grocery`, `/digest`, `/overview`. Unknown paths redirect to `/`.
 
 **Styling** — Tailwind CSS v3, dark theme (`bg-gray-950` base). No CSS modules; all styles are utility classes inline. `src/index.css` holds the Tailwind directives plus a few global rules.
 
