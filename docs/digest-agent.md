@@ -27,8 +27,12 @@ those neighborhoods, with `"nearHome": true`, and include it even if it's small
 **Watch list.** First fetch the family's watch list:
 `GET $DIGEST_API_URL/api/digest/watch/agent` with the same `Authorization` header
 as posting. It returns `[{"id": "...", "text": "Stick Figure"}, ...]`: topics,
-artists or places to look out for. Search for each (news from the last week,
-and for artists or performers, upcoming shows in the Tampa Bay area). Include
+artists or places to look out for. Entries are plain phrases typed by the family, such as "events at St. Pete Beach",
+"Santa visits for kids" or a band's name. Read each as a request and turn it into
+local searches: news from the last week, and upcoming events in the next 3 weeks
+in St. Pete and the Tampa Bay area (for an artist or performer, upcoming shows;
+for a place, events there; for a kind of event, dated listings with times and
+venues). Use the event fields for anything dated. Include
 every real match, tagged with `"watchId": "<that entry's id>"`, even when it
 isn't otherwise newsworthy. Don't include something just because it is loosely
 related. A new match sends the family a push notification, so be accurate.

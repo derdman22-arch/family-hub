@@ -181,8 +181,7 @@ function WatchList({ watch, setWatch, matches, todayKey }) {
         <div className="px-4 py-3">
           {count === 0 ? (
             <p className="text-sm text-gray-300 leading-relaxed">
-              Anything you want the digest to keep an eye out for: a band or comedian coming to town, a business you're waiting on, a local issue you care about.
-              Each morning it searches for them and shows what it finds right here.
+              Type what you'd like to hear about, the way you'd say it to a friend. Each morning the digest looks for it around St. Pete and shows what it finds right here.
             </p>
           ) : (
             <>
@@ -210,7 +209,7 @@ function WatchList({ watch, setWatch, matches, todayKey }) {
               onChange={(e) => setText(e.target.value)}
               maxLength={120}
               aria-label="Add to watch list"
-              placeholder="Add an artist, place or topic"
+              placeholder="e.g. events at the beach"
               className="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
             />
             <button type="submit" disabled={!text.trim()} className="px-3 py-2 rounded-xl bg-blue-600 text-sm font-medium text-white disabled:bg-gray-800 disabled:text-gray-500">
@@ -219,7 +218,7 @@ function WatchList({ watch, setWatch, matches, todayKey }) {
           </form>
           {error && <p className="text-xs text-red-400 mt-2">{error}</p>}
           <p className="text-[11px] text-gray-500 mt-2 leading-relaxed">
-            Use a few specific words, like an artist's name or a street. New entries are checked starting tomorrow morning, and you'll get a notification when something turns up. Tap × to stop watching.
+            Plain phrases work best, like “events at St. Pete Beach”, “Santa visits for kids” or a band's name. New entries are checked starting tomorrow morning, and you'll get a notification when something turns up. Tap × to stop watching.
           </p>
         </div>
       </Panel>
