@@ -30,8 +30,18 @@ async function fetchAlerts() {
 
 async function getForecast() {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.value;
-  const { daily } = await lookupGrid();
-  const [forecast, alerts] = await Promise.all([getJson(daily), fetchAlerts().catch(() => [])]);
+  const { daily, hourly } = await lookupGrid();
+  const [forecast, alerts, hourlyData] = await Promise.all([
+    getJson(daily),
+    fetchAlerts().catch(() => []),
+    getJson(hourly).catch(() => null), // only used for the rain heads-up
+  ]);
+  // Hour by hour for the next week, trimmed to what the rain heads-up needs
+  const hours = (hourlyData?.properties?.periods || []).slice(0, 168).map((p) => ({
+    start: p.startTime,
+    rainChance: p.probabilityOfPrecipitation?.value ?? null,
+    short: p.shortForecast,
+  }));
   const periods = (forecast.properties.periods || []).slice(0, 14).map((p) => ({
     name: p.name,
     start: p.startTime,
@@ -43,7 +53,7 @@ async function getForecast() {
     short: p.shortForecast,
     detail: p.detailedForecast,
   }));
-  const value = { updated: forecast.properties.updated || forecast.properties.generatedAt, periods, alerts };
+  const value = { updated: forecast.properties.updated || forecast.properties.generatedAt, periods, hours, alerts };
   cache = { at: Date.now(), value };
   return value;
 }

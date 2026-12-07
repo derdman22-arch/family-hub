@@ -2,8 +2,10 @@ const express = require('express');
 const GroceryItem = require('../models/GroceryItem');
 const GroceryList = require('../models/GroceryList');
 const User = require('../models/User');
+const GrocerySkip = require('../models/GrocerySkip');
 const requireAuth = require('../middleware/auth');
 const { GROUPS, guessGroup } = require('../lib/groceryGroups');
+const { normalize, suggest } = require('../lib/grocerySuggest');
 
 const router = express.Router();
 
@@ -50,6 +52,50 @@ router.get('/', async (req, res) => {
     res.json(await forClient(await GroceryItem.find({ list: list._id, clearedAt: null }).sort({ createdAt: 1 })));
   } catch {
     res.status(500).json({ error: 'Failed to fetch grocery list' });
+  }
+});
+
+// GET /api/grocery/suggestions — items the family is probably due to buy,
+// from how often each was checked off before. Leaves out anything already on
+// the current list and anything someone skipped recently.
+router.get('/suggestions', async (req, res) => {
+  try {
+    const list = await currentList(req);
+    const [purchases, current, skips] = await Promise.all([
+      GroceryItem.find({ checked: true, checkedAt: { $ne: null } }, 'text group checkedAt').lean(),
+      GroceryItem.find({ list: list._id, clearedAt: null }, 'text checked checkedAt').lean(),
+      GrocerySkip.find({ until: { $gt: new Date() } }).lean(),
+    ]);
+    // Unbought items on the list, and anything bought in the last day, count
+    // as covered
+    const recent = Date.now() - 24 * 60 * 60 * 1000;
+    const onList = new Set(current
+      .filter((i) => !i.checked || (i.checkedAt && i.checkedAt.getTime() > recent))
+      .map((i) => normalize(i.text)));
+    const skipped = Object.fromEntries(skips.map((s) => [s.key, s.until]));
+    res.json(suggest(purchases, { onList, skipped }).map(({ score, ...s }) => ({
+      ...s, group: s.group || guessGroup(s.text),
+    })));
+  } catch {
+    res.status(500).json({ error: 'Failed to fetch suggestions' });
+  }
+});
+
+// POST /api/grocery/suggestions/skip { key, everyDays } — hide a suggestion
+// for half its usual gap (at least 3 days)
+router.post('/suggestions/skip', async (req, res) => {
+  const { key, everyDays } = req.body;
+  if (typeof key !== 'string' || !key.trim()) return res.status(400).json({ error: 'key required' });
+  const days = Math.max(3, Math.round((Number(everyDays) || 0) / 2));
+  try {
+    await GrocerySkip.findOneAndUpdate(
+      { key: normalize(key) },
+      { until: new Date(Date.now() + days * 24 * 60 * 60 * 1000), by: req.user.userId },
+      { upsert: true }
+    );
+    res.status(204).end();
+  } catch {
+    res.status(500).json({ error: 'Failed to skip suggestion' });
   }
 });
 

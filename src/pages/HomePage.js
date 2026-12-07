@@ -5,11 +5,12 @@ import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { fetchDigest, fetchWeather, fetchSports } from '../services/digestService';
 import { fetchEvents } from '../services/calendarService';
 import { fetchTodoStats } from '../services/todosService';
+import { fetchGrocerySuggestions } from '../services/groceryService';
 import NotificationsBanner from '../components/NotificationsBanner';
 import { PageHeader, SectionLink, CheckCircle } from '../components/ui';
 import {
   fmt, timeOf, greeting, weatherIcon, relativeDay, calStart, calEnd,
-  Section, Panel, WeekAtAGlance, EventRow, Story,
+  Section, Panel, WeekAtAGlance, EventRow, Story, WeatherHeadsUp,
 } from '../components/DigestParts';
 import { toDateStr, addDays, daysUntil, dueInfo, DUE_TONE_CLASS, sortOpenTodos } from '../utils/dates';
 
@@ -30,6 +31,7 @@ function useHomeData() {
   const [weather, setWeather] = useState(null);
   const [sports, setSports] = useState(null);
   const [stats, setStats] = useState(null);
+  const [groceryDue, setGroceryDue] = useState(null);
 
   const load = useCallback(() => {
     const start = new Date();
@@ -41,11 +43,12 @@ function useHomeData() {
     fetchWeather().then(setWeather).catch(() => {});
     fetchSports().then(setSports).catch(() => {});
     fetchTodoStats().then(setStats).catch(() => {});
+    fetchGrocerySuggestions().then(setGroceryDue).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
   useLiveRefresh(load);
 
-  return { calendar, calendarError, digest, weather, sports, stats };
+  return { calendar, calendarError, digest, weather, sports, stats, groceryDue };
 }
 
 // ── Today strip ──────────────────────────────────────────────────────────────
@@ -58,7 +61,7 @@ function Chip({ href, tone, children }) {
   );
 }
 
-function TodayStrip({ eventsToday, overdue, dueToday }) {
+function TodayStrip({ eventsToday, overdue, dueToday, groceryDue }) {
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   return (
     <div className="flex gap-2 overflow-x-auto no-scrollbar -mt-1 mb-5 px-1">
@@ -71,6 +74,11 @@ function TodayStrip({ eventsToday, overdue, dueToday }) {
       <Chip href="#todos" tone={dueToday ? 'bg-amber-950/50 border-amber-900 text-amber-200' : 'bg-gray-900 border-gray-800 text-gray-400'}>
         ✅ {dueToday ? `${dueToday} due today` : 'Nothing due today'}
       </Chip>
+      {groceryDue?.length > 0 && (
+        <Link to="/grocery" className="shrink-0 px-3 py-1.5 rounded-full border text-xs font-medium bg-emerald-950/50 border-emerald-900 text-emerald-200">
+          🛒 {groceryDue.length} grocer{groceryDue.length === 1 ? 'y' : 'ies'} due
+        </Link>
+      )}
     </div>
   );
 }
@@ -213,7 +221,7 @@ function TodosDue({ todos, loading, onComplete, people, stats }) {
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function HomePage({ me, users }) {
-  const { calendar, calendarError, digest, weather, sports, stats } = useHomeData();
+  const { calendar, calendarError, digest, weather, sports, stats, groceryDue } = useHomeData();
   const { todos, loading, update } = useTodos(me.id);
   const todayKey = toDateStr(new Date());
   const people = users.length ? users : [me];
@@ -227,10 +235,11 @@ export default function HomePage({ me, users }) {
     <div className="max-w-3xl mx-auto px-4 pt-5 pb-8">
       <PageHeader eyebrow={`${greeting()}, ${firstName(me)}`} title={fmt(new Date(), { weekday: 'long', month: 'long', day: 'numeric' })} />
 
-      <TodayStrip eventsToday={calendar ? eventsToday : 0} overdue={overdue} dueToday={dueToday} />
+      <TodayStrip eventsToday={calendar ? eventsToday : 0} overdue={overdue} dueToday={dueToday} groceryDue={groceryDue} />
 
       <NotificationsBanner />
 
+      <WeatherHeadsUp events={calendar} weather={weather} />
       <WeekAtAGlance id="week" title="Week at a glance" collapsible storageKey="fh_home_week_open" events={calendar} error={calendarError} todayKey={todayKey} />
       <DigestBrief digest={digest} weather={weather} sports={sports} todayKey={todayKey} />
       <TodosDue todos={todos} loading={loading} people={people} stats={stats}

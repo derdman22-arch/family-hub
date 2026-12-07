@@ -25,7 +25,10 @@ function checkedLabel(item) {
 }
 
 export default function GroceryPage({ me }) {
-  const { items, lists, loading, error, add, toggle, setGroup, remove, clearChecked, newList } = useGrocery(me);
+  const {
+    items, lists, suggestions, loading, error,
+    add, addSuggestion, skipSuggestion, toggle, setGroup, remove, clearChecked, newList,
+  } = useGrocery(me);
   const [starting, setStarting] = useState(false);
   const current = lists.find((l) => l.current);
   const past = lists.filter((l) => !l.current);
@@ -105,6 +108,10 @@ export default function GroceryPage({ me }) {
         </form>
         {(addError || error) && <p className="text-red-400 text-sm mb-3">{addError || error}</p>}
 
+        {!loading && suggestions.length > 0 && (
+          <Suggestions suggestions={suggestions} onAdd={addSuggestion} onSkip={skipSuggestion} />
+        )}
+
         {loading ? (
           <div className="space-y-2">
             {[...Array(4)].map((_, i) => <div key={i} className="h-12 bg-gray-900 rounded-xl animate-pulse" />)}
@@ -154,6 +161,47 @@ export default function GroceryPage({ me }) {
         {past.length > 0 && <PastLists lists={past} />}
       </div>
     </div>
+  );
+}
+
+// "Probably due": items bought regularly whose usual gap has about passed.
+// Tap to add one (or all); ✕ hides it for a few days.
+function Suggestions({ suggestions, onAdd, onSkip }) {
+  const icon = (key) => (GROCERY_GROUPS.find((g) => g.key === key) || GROCERY_GROUPS[GROCERY_GROUPS.length - 1]).icon;
+  return (
+    <section className="mb-5">
+      <div className="flex items-center justify-between mb-1.5 px-1">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-400">✨ Probably due</h2>
+        {suggestions.length > 1 && (
+          <button onClick={() => suggestions.forEach(onAdd)} className="text-xs text-blue-400 hover:text-blue-300">
+            Add all
+          </button>
+        )}
+      </div>
+      <ul className="flex flex-wrap gap-2">
+        {suggestions.map((s) => (
+          <li key={s.key} className="flex items-stretch bg-gray-900 border border-gray-700 rounded-full overflow-hidden">
+            <button
+              onClick={() => onAdd(s)}
+              className="flex items-center gap-1.5 pl-3 pr-2 py-1.5 text-sm text-gray-100 hover:bg-gray-800 active:bg-gray-800"
+              title={`Usually every ${s.everyDays} days · last bought ${s.daysSince} days ago`}
+            >
+              <span aria-hidden="true">{icon(s.group)}</span>
+              <span>+ {s.text}</span>
+              <span className="text-xs text-gray-500">{s.daysSince}d</span>
+            </button>
+            <button
+              onClick={() => onSkip(s)}
+              className="px-2.5 text-gray-600 hover:text-red-400 border-l border-gray-800"
+              aria-label={`Skip ${s.text} for now`}
+            >
+              ✕
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-gray-600 mt-1.5 px-1">Based on how often you buy them. The number is days since last bought.</p>
+    </section>
   );
 }
 

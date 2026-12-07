@@ -201,3 +201,64 @@ export function Story({ item }) {
   );
 }
 
+
+// ── Weather heads-up (rain against outdoor plans) ────────────────────────────
+// Calendar events that look outdoors (by words in the title or place) and fall
+// in hours the Weather Service gives a 40%+ chance of rain, or storms.
+
+const OUTDOOR = /\b(park|beach|pool|pier|game|games|practice|soccer|baseball|softball|football|tennis|pickleball|golf|run|5k|10k|walk|hike|bike|ride|picnic|bbq|cookout|market|festival|fair|parade|concert|outdoors?|outside|yard|garden|playground|zoo|field|stadium|boat|boating|fishing|kayak|paddle|camping|tailgate|splash|swim|swimming|car wash|lawn|mow|mowing|fireworks|farmers)\b/i;
+const RAIN_CHANCE = 40;
+const HOUR = 3600 * 1000;
+
+export const looksOutdoor = (ev) => OUTDOOR.test(`${ev.summary || ''} ${ev.location || ''}`);
+
+export function weatherHeadsUp(events, weather, now = new Date()) {
+  const hours = (weather?.hours || []).map((h) => ({ ...h, t: new Date(h.start).getTime() }));
+  if (!events || !hours.length) return [];
+  const lastHour = hours[hours.length - 1].t + HOUR;
+  const out = [];
+  for (const ev of events) {
+    if (!looksOutdoor(ev)) continue;
+    let from;
+    let to;
+    if (ev.start.dateTime) {
+      from = new Date(ev.start.dateTime).getTime();
+      to = Math.min(new Date(ev.end?.dateTime || ev.start.dateTime).getTime(), from + 4 * HOUR);
+      if (to <= from) to = from + HOUR;
+    } else {
+      // All-day: look at the daytime hours of its first day
+      from = dayFromKey(ev.start.date).setHours(8, 0, 0, 0);
+      to = from + 12 * HOUR;
+    }
+    if (to <= now.getTime() || from >= lastHour) continue;
+    const span = hours.filter((h) => h.t + HOUR > from && h.t < to);
+    if (!span.length) continue;
+    const chance = Math.max(...span.map((h) => h.rainChance || 0));
+    const storm = span.some((h) => /thunder/i.test(h.short || ''));
+    if (chance >= RAIN_CHANCE || storm) out.push({ ev, chance, storm, from });
+  }
+  return out.sort((a, b) => a.from - b.from);
+}
+
+export function WeatherHeadsUp({ events, weather, className = 'mb-7' }) {
+  const flagged = weatherHeadsUp(events, weather);
+  if (!flagged.length) return null;
+  return (
+    <div className={`${className} rounded-2xl bg-amber-950/30 border border-amber-900/60 overflow-hidden`}>
+      <div className="px-4 pt-3 text-[11px] uppercase tracking-wide text-amber-300">☔ Weather heads-up</div>
+      <ul className="divide-y divide-amber-900/40">
+        {flagged.slice(0, 4).map(({ ev, chance, storm, from }) => (
+          <li key={ev.id || `${ev.summary}${from}`} className="px-4 py-2.5">
+            <div className="text-sm text-white">{ev.summary}</div>
+            <div className="text-xs text-amber-200/80">
+              {fmt(new Date(from), { weekday: 'short' })}{ev.start.dateTime ? ` ${timeOf(ev.start.dateTime)}` : ''}
+              {' · '}
+              {storm ? `Storms possible${chance ? `, ${chance}% chance of rain` : ''}` : `${chance}% chance of rain`}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="px-4 pb-3 pt-1 text-[11px] text-amber-200/60">Outdoor plans on your calendar, checked against the National Weather Service hourly forecast.</p>
+    </div>
+  );
+}

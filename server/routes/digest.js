@@ -41,6 +41,8 @@ function validate(body) {
 
   const items = [];
   const seen = new Set();
+  const usedUrls = new Set();
+  const skipped = [];
   for (const [i, raw] of body.items.entries()) {
     const url = str(raw?.url, 1000);
     let parsed;
@@ -52,8 +54,17 @@ function validate(body) {
     const publishedAt = raw.publishedAt && !Number.isNaN(Date.parse(raw.publishedAt)) ? new Date(raw.publishedAt) : null;
     if (raw.eventDate != null && !isDay(raw.eventDate)) return { error: `items[${i}].eventDate must be YYYY-MM-DD` };
     if (raw.eventEndDate != null && !isDay(raw.eventEndDate)) return { error: `items[${i}].eventEndDate must be YYYY-MM-DD` };
-    if (seen.has(parsed.href)) continue;
-    seen.add(parsed.href);
+    // Two stories can share a page (a city news page listing several road
+    // closures). Keep both: give the second its own #fragment so each saves.
+    // Only an exact repeat (same link and title) is skipped, and reported.
+    const key = `${parsed.href}\n${title.toLowerCase()}`;
+    if (seen.has(key)) { skipped.push(title); continue; }
+    seen.add(key);
+    while (usedUrls.has(parsed.href)) {
+      const base = parsed.hash ? `${parsed.hash.slice(1)}-` : '';
+      parsed.hash = `${base}item-${i + 1}`;
+    }
+    usedUrls.add(parsed.href);
     items.push({
       date, url: parsed.href, title, category, publishedAt, order: items.length,
       source: str(raw.source, 80) || parsed.hostname.replace(/^www\./, ''),
@@ -77,6 +88,7 @@ function validate(body) {
       joke: str(body.joke, 300),
     },
     items,
+    skipped,
   };
 }
 
@@ -149,7 +161,7 @@ router.get('/agent/busy', requireIngestToken, async (req, res) => {
 
 // POST /api/digest/ingest — save (or replace) one day's digest
 router.post('/ingest', requireIngestToken, async (req, res) => {
-  const { digest, items, error } = validate(req.body);
+  const { digest, items, skipped, error } = validate(req.body);
   if (error) return res.status(400).json({ error });
   try {
     const watched = new Map((await WatchItem.find({}, 'text alertedUrls')).map((w) => [w._id.toString(), w]));
@@ -158,7 +170,13 @@ router.post('/ingest', requireIngestToken, async (req, res) => {
     await DigestItem.deleteMany({ date: digest.date });
     await DigestItem.insertMany(items);
     await alertWatchMatches(items.filter((i) => i.watchId), watched);
-    res.status(201).json({ date: digest.date, saved: items.length, watchMatches: items.filter((i) => i.watchId).length });
+    res.status(201).json({
+      date: digest.date,
+      received: req.body.items.length,
+      saved: items.length,
+      skippedDuplicates: skipped,
+      watchMatches: items.filter((i) => i.watchId).length,
+    });
   } catch (err) {
     console.error('Digest ingest failed:', err);
     res.status(500).json({ error: 'Failed to save the digest' });
