@@ -25,6 +25,8 @@ const digestItemSchema = new mongoose.Schema(
     nearHome:     { type: Boolean, default: false },
     // The watch-list entry this matches (a WatchItem id), if any
     watchId:      { type: String, default: null },
+    // One of Thursday's three weekend ideas, picked to fit the family's free time
+    weekendPick:  { type: Boolean, default: false },
   },
   { timestamps: true }
 );

@@ -4,6 +4,8 @@ const Digest = require('../models/Digest');
 const DigestItem = require('../models/DigestItem');
 const WatchItem = require('../models/WatchItem');
 const { notifyOthers } = require('../lib/push');
+const User = require('../models/User');
+const { calendarFetch } = require('../lib/google');
 const requireAuth = require('../middleware/auth');
 const { getForecast } = require('../lib/digest/weather');
 const { fetchGames } = require('../lib/digest/sports');
@@ -60,10 +62,21 @@ function validate(body) {
       eventTime: raw.eventDate ? str(raw.eventTime, 40) : '',
       venue: raw.eventDate ? str(raw.venue, 120) : '',
       nearHome: raw.nearHome === true,
+      weekendPick: raw.weekendPick === true,
       watchId: typeof raw.watchId === 'string' && /^[a-f0-9]{24}$/.test(raw.watchId) ? raw.watchId : null,
     });
   }
-  return { digest: { date, intro: str(body.intro, 600), postedBy: str(body.postedBy, 60) || 'digest agent' }, items };
+  const quoteText = str(body.quote?.text, 300);
+  return {
+    digest: {
+      date,
+      intro: str(body.intro, 600),
+      postedBy: str(body.postedBy, 60) || 'digest agent',
+      quote: quoteText ? { text: quoteText, author: str(body.quote.author, 80) } : null,
+      joke: str(body.joke, 300),
+    },
+    items,
+  };
 }
 
 // One push for any watch-list matches not announced before
@@ -93,6 +106,46 @@ router.get('/watch/agent', requireIngestToken, async (req, res) => {
   res.json(list.map((w) => ({ id: w._id, text: w.text })));
 });
 
+// St. Pete's UTC offset on a given day, e.g. "-05:00" (handles daylight saving)
+function easternOffset(day) {
+  const name = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'longOffset' })
+    .formatToParts(new Date(`${day}T12:00:00Z`)).find((p) => p.type === 'timeZoneName').value; // "GMT-05:00"
+  return name.replace('GMT', '') || '+00:00';
+}
+
+// GET /api/digest/agent/busy?from=YYYY-MM-DD&to=YYYY-MM-DD — when the family
+// calendar is busy (start and end only, no titles), so the agent can fit
+// weekend picks into free time. Read with a family member's Google access.
+router.get('/agent/busy', requireIngestToken, async (req, res) => {
+  const { from, to } = req.query;
+  if (!isDay(from) || !isDay(to) || to < from) return res.status(400).json({ error: 'from and to must be YYYY-MM-DD' });
+  try {
+    const user = await User.findOne({ googleRefreshToken: { $exists: true } }, '_id');
+    if (!user) return res.status(503).json({ error: 'No family member has calendar access' });
+    const calendarId = encodeURIComponent((process.env.GOOGLE_CALENDAR_ID || 'primary').trim().replace(/^["']|["']$/g, ''));
+    const params = new URLSearchParams({
+      timeMin: `${from}T00:00:00${easternOffset(from)}`,
+      timeMax: `${to}T23:59:59${easternOffset(to)}`,
+      singleEvents: 'true',
+      orderBy: 'startTime',
+      maxResults: '100',
+    });
+    const resp = await calendarFetch(user._id.toString(), `/calendars/${calendarId}/events?${params}`);
+    if (!resp.ok) return res.status(502).json({ error: `Calendar answered ${resp.status}` });
+    const data = await resp.json();
+    res.json((data.items || [])
+      .filter((ev) => ev.transparency !== 'transparent')
+      .map((ev) => ({
+        allDay: !!ev.start.date,
+        start: ev.start.dateTime || ev.start.date,
+        end: ev.end.dateTime || ev.end.date,
+      })));
+  } catch (err) {
+    console.error('Digest busy lookup failed:', err.message);
+    res.status(502).json({ error: 'Could not read the calendar' });
+  }
+});
+
 // POST /api/digest/ingest — save (or replace) one day's digest
 router.post('/ingest', requireIngestToken, async (req, res) => {
   const { digest, items, error } = validate(req.body);
@@ -118,8 +171,19 @@ router.get('/', requireAuth, async (req, res) => {
   try {
     const digest = await Digest.findOne().sort({ date: -1 }).lean();
     if (!digest) return res.json(null);
-    const items = await DigestItem.find({ date: digest.date }, 'url source title summary category publishedAt eventDate eventEndDate eventTime venue nearHome watchId')
-      .sort({ order: 1 }).lean();
+    const fields = 'url source title summary category publishedAt eventDate eventEndDate eventTime venue nearHome watchId weekendPick';
+    let items = await DigestItem.find({ date: digest.date }, fields).sort({ order: 1 }).lean();
+    // Thursday's weekend picks stay on the page through Sunday
+    if (!items.some((i) => i.weekendPick)) {
+      const since = new Date(`${digest.date}T12:00:00Z`);
+      since.setUTCDate(since.getUTCDate() - 3);
+      const latest = await DigestItem.findOne({ weekendPick: true, date: { $gte: since.toISOString().slice(0, 10) } }, 'date').sort({ date: -1 });
+      if (latest) {
+        const picks = await DigestItem.find({ weekendPick: true, date: latest.date }, fields).sort({ order: 1 }).lean();
+        const seen = new Set(items.map((i) => i.url));
+        items = items.concat(picks.filter((p) => !seen.has(p.url)));
+      }
+    }
     res.json({ ...digest, items });
   } catch {
     res.status(500).json({ error: 'Failed to load the digest' });

@@ -108,6 +108,24 @@ export function WeekAtAGlance({ events, error, todayKey, id = 'week', title = 'Y
 
 // ── Around town (dated events from the digest) ───────────────────────────────
 
+// "Road closure: …" and "City Council: …" titles show the prefix as a badge.
+const TAGS = [
+  { re: /^road closure:\s*/i, label: 'Road closure', cls: 'bg-amber-500/15 text-amber-300 ring-amber-500/30' },
+  { re: /^city council:\s*/i, label: 'City Council', cls: 'bg-sky-500/15 text-sky-300 ring-sky-500/30' },
+];
+
+export function ItemTitle({ title }) {
+  const tag = TAGS.find((t) => t.re.test(title || ''));
+  return (
+    <div className="text-[15px] font-medium text-white leading-snug">
+      {tag && (
+        <span className={`inline-block align-[2px] mr-1.5 px-1.5 py-px rounded-md text-[10px] font-semibold uppercase tracking-wide ring-1 ${tag.cls}`}>{tag.label}</span>
+      )}
+      {tag ? title.replace(tag.re, '') : title}
+    </div>
+  );
+}
+
 export function EventRow({ item, todayKey }) {
   const d = dayFromKey(item.eventDate);
   const ongoing = item.eventDate < todayKey;
@@ -124,7 +142,7 @@ export function EventRow({ item, todayKey }) {
           <div className="text-xl font-bold text-white leading-none mt-0.5">{ongoing ? '•' : d.getDate()}</div>
         </div>
         <div className="min-w-0">
-          <div className="text-[15px] font-medium text-white leading-snug">{item.title}</div>
+          <ItemTitle title={item.title} />
           <div className="text-xs text-rose-300/80 mt-0.5">{when}</div>
           {item.summary && <p className="text-sm text-gray-400 mt-1">{item.summary}</p>}
         </div>
@@ -139,7 +157,7 @@ export function Story({ item }) {
   return (
     <li>
       <a href={item.url} target="_blank" rel="noopener noreferrer" className="block px-4 py-3 active:bg-gray-800/60">
-        <div className="text-[15px] font-medium text-white leading-snug">{item.title}</div>
+        <ItemTitle title={item.title} />
         {item.summary && <p className="text-sm text-gray-400 mt-1">{item.summary}</p>}
         <div className="text-xs text-gray-500 mt-1">{item.source}{item.publishedAt ? ` · ${ago(item.publishedAt)}` : ''}</div>
       </a>
