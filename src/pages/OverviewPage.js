@@ -291,17 +291,6 @@ export default function OverviewPage({ me, users }) {
             </>
           )}
         </Card>
-
-        <Card title="Reference">
-          {/* Static page in public/, so a plain link (full page load), not a router Link */}
-          <a href="/tires.html" className="flex items-center justify-between bg-gray-800/60 rounded-xl px-3 py-3 active:bg-gray-800">
-            <span>
-              <span className="block text-gray-100">Tire cost comparison</span>
-              <span className="block text-xs text-gray-400">Lexus NX300 vs Highlander XLE · Costco, Nov 2026</span>
-            </span>
-            <span className="text-blue-400">→</span>
-          </a>
-        </Card>
       </div>
     </div>
   );
