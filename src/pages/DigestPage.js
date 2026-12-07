@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { fetchDigest, fetchWeather, fetchSports, fetchWatchList, addWatch, removeWatch, fetchRunStatus, runDigestNow, searchTeams, followTeam, unfollowTeam } from '../services/digestService';
 import { fetchEvents } from '../services/calendarService';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
@@ -402,6 +403,76 @@ function RunNow({ digest, onRefresh }) {
   );
 }
 
+// ── Tabs ─────────────────────────────────────────────────────────────────────
+// St. Pete is the everyday digest; the interest sections get their own tabs
+// so the main page stays short.
+
+const TABS = [
+  { key: 'local', label: 'St. Pete', icon: '🌴' },
+  { key: 'tech', label: 'Tech', icon: '🤖' },
+  { key: 'reality', label: 'Reality', icon: '🍸' },
+];
+
+function TabBar({ tab, setTab, counts }) {
+  return (
+    <div role="tablist" aria-label="Digest" className="mb-4 grid grid-cols-3 gap-1 p-1 rounded-2xl bg-gray-900 border border-gray-800">
+      {TABS.map((t) => (
+        <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
+          className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-sm font-medium ${tab === t.key ? 'bg-gray-700 text-white' : 'text-gray-400 active:bg-gray-800'}`}>
+          <span aria-hidden="true">{t.icon}</span>{t.label}
+          {t.key !== 'local' && counts[t.key] > 0 && (
+            <span className={`text-[10px] px-1.5 rounded-full ${tab === t.key ? 'bg-gray-500 text-white' : 'bg-gray-800 text-gray-400'}`}>{counts[t.key]}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function AlsoToday({ tech, reality, setTab }) {
+  if (!tech.length && !reality.length) return null;
+  const Row = ({ k, icon, label, list }) => list.length > 0 && (
+    <button onClick={() => setTab(k)} className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-gray-800/60">
+      <span className="text-xl" aria-hidden="true">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium text-white">{label} <span className="text-gray-500 font-normal">· {list.length}</span></span>
+        <span className="block text-xs text-gray-400 truncate">{list[0].title}</span>
+      </span>
+      <span className="text-gray-600" aria-hidden="true">›</span>
+    </button>
+  );
+  return (
+    <Section id="also" title="Also in today's digest" icon="📌">
+      <Panel className="overflow-hidden divide-y divide-gray-800">
+        <Row k="tech" icon="🤖" label="Tech & AI" list={tech} />
+        <Row k="reality" icon="🍸" label="Bravo & reality TV" list={reality} />
+      </Panel>
+    </Section>
+  );
+}
+
+function InterestTab({ title, blurb, list: items, todayKey, border }) {
+  // Dated items (shows airing) first, soonest first; then news in posted order
+  const list = [
+    ...items.filter((i) => i.eventDate && (i.eventEndDate || i.eventDate) >= todayKey).sort((a, b) => a.eventDate.localeCompare(b.eventDate)),
+    ...items.filter((i) => !i.eventDate),
+  ];
+  return (
+    <>
+      <p className="text-sm text-gray-400 mb-3 px-1">{blurb}</p>
+      {list.length ? (
+        <Panel className={`overflow-hidden ${border}`}>
+          <ul className="divide-y divide-gray-800">
+            {list.map((i) => (i.eventDate ? <EventRow key={i.url} item={i} todayKey={todayKey} /> : <Story key={i.url} item={i} />))}
+          </ul>
+        </Panel>
+      ) : (
+        <Panel className="p-4"><p className="text-sm text-gray-400">Nothing in {title} yet. The morning digest fills this in.</p></Panel>
+      )}
+    </>
+  );
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function DigestPage() {
@@ -413,6 +484,12 @@ export default function DigestPage() {
   const [weatherError, setWeatherError] = useState(null);
   const [calendarError, setCalendarError] = useState(null);
   const [watch, setWatch] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.some((t) => t.key === params.get('tab')) ? params.get('tab') : 'local';
+  const setTab = (key) => {
+    setParams(key === 'local' ? {} : { tab: key }, { replace: true });
+    window.scrollTo(0, 0);
+  };
   const todayKey = toDateStr(new Date());
 
   const reloadSports = useCallback(() => {
@@ -439,7 +516,9 @@ export default function DigestPage() {
   const watchMatches = items.filter((i) => i.watchId && upcoming(i));
   const picks = items.filter((i) => !i.watchId && i.weekendPick && upcoming(i));
   const near = items.filter((i) => !i.watchId && !i.weekendPick && i.nearHome && upcoming(i));
-  const rest = items.filter((i) => !i.watchId && !i.weekendPick && !i.nearHome);
+  const tech = items.filter((i) => !i.watchId && i.category === 'tech');
+  const reality = items.filter((i) => !i.watchId && i.category === 'reality');
+  const rest = items.filter((i) => !i.watchId && !i.weekendPick && !i.nearHome && !['tech', 'reality'].includes(i.category));
   const events = rest
     .filter((i) => i.eventDate && (i.eventEndDate || i.eventDate) >= todayKey)
     .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
@@ -465,6 +544,19 @@ export default function DigestPage() {
         <p className="text-xs text-gray-500 mt-0.5">St. Petersburg Daily Digest</p>
       </header>
 
+      <TabBar tab={tab} setTab={setTab} counts={{ tech: tech.length, reality: reality.length }} />
+
+      {tab === 'tech' && (
+        <InterestTab title="Tech & AI" todayKey={todayKey} list={tech} border=""
+          blurb="AI and tech from the All-In podcast and other shows and newsletters, with the latest on what they're discussing." />
+      )}
+      {tab === 'reality' && (
+        <InterestTab title="Reality TV" todayKey={todayKey} list={reality} border="border-pink-900/50"
+          blurb="New episodes, reunions and cast news: Vanderpump, Summer House, the Housewives, Mormon Wives, Made in Chelsea and more." />
+      )}
+
+      {tab === 'local' && (
+      <>
       <JumpBar links={links} />
 
       <RunNow digest={digest} onRefresh={load} />
@@ -486,6 +578,8 @@ export default function DigestPage() {
           <p className="text-[15px] text-gray-100 leading-relaxed">{digest.intro}</p>
         </div>
       )}
+
+      <AlsoToday tech={tech} reality={reality} setTab={setTab} />
 
       {picks.length > 0 && (
         <Section id="weekend" title="Weekend picks" icon="🧺">
@@ -556,6 +650,9 @@ export default function DigestPage() {
             )}
           </div>
         </Section>
+      )}
+
+      </>
       )}
 
       <p className="text-xs text-gray-600 text-center mt-2 px-4">
