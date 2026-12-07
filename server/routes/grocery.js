@@ -3,6 +3,7 @@ const GroceryItem = require('../models/GroceryItem');
 const GroceryList = require('../models/GroceryList');
 const User = require('../models/User');
 const requireAuth = require('../middleware/auth');
+const { GROUPS, guessGroup } = require('../lib/groceryGroups');
 
 const router = express.Router();
 
@@ -18,11 +19,35 @@ async function currentList(req) {
   return list;
 }
 
+// API shape for items: the checker's name added to checkedBy, and a guessed
+// group for items saved before groups existed
+async function forClient(items) {
+  const ids = [...new Set(items.map((i) => i.checkedBy?.userId).filter(Boolean))];
+  const users = ids.length ? await User.find({ _id: { $in: ids } }, 'name') : [];
+  const nameOf = Object.fromEntries(users.map((u) => [u._id.toString(), u.name]));
+  return items.map((i) => {
+    const obj = typeof i.toObject === 'function' ? i.toObject() : i;
+    if (!obj.group) obj.group = guessGroup(obj.text);
+    if (obj.checkedBy) {
+      obj.checkedBy = { ...obj.checkedBy, name: nameOf[obj.checkedBy.userId] || obj.checkedBy.username };
+    }
+    return obj;
+  });
+}
+
+// A new item goes in the group it was last filed under (so a correction
+// sticks), otherwise a keyword guess
+async function groupFor(text) {
+  const exact = new RegExp(`^${text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  const previous = await GroceryItem.findOne({ text: exact, group: { $exists: true } }, 'group').sort({ updatedAt: -1 });
+  return previous?.group || guessGroup(text);
+}
+
 // GET /api/grocery — items on the current list (cleared ones hidden)
 router.get('/', async (req, res) => {
   try {
     const list = await currentList(req);
-    res.json(await GroceryItem.find({ list: list._id, clearedAt: null }).sort({ createdAt: 1 }));
+    res.json(await forClient(await GroceryItem.find({ list: list._id, clearedAt: null }).sort({ createdAt: 1 })));
   } catch {
     res.status(500).json({ error: 'Failed to fetch grocery list' });
   }
@@ -58,7 +83,7 @@ router.get('/lists', async (req, res) => {
 // GET /api/grocery/lists/:id/items — everything that was on a list
 router.get('/lists/:id/items', async (req, res) => {
   try {
-    res.json(await GroceryItem.find({ list: req.params.id }).sort({ createdAt: 1 }));
+    res.json(await forClient(await GroceryItem.find({ list: req.params.id }).sort({ createdAt: 1 })));
   } catch {
     res.status(500).json({ error: 'Failed to fetch list items' });
   }
@@ -78,30 +103,41 @@ router.post('/lists', async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
-  const { text } = req.body;
+  const { text, group } = req.body;
   if (typeof text !== 'string' || !text.trim()) {
     return res.status(400).json({ error: 'text required' });
   }
+  if (group !== undefined && !GROUPS.includes(group)) {
+    return res.status(400).json({ error: 'unknown group' });
+  }
   try {
     const list = await currentList(req);
-    res.status(201).json(await GroceryItem.create({ list: list._id, text, addedBy: req.user.userId }));
+    const item = await GroceryItem.create({
+      list: list._id, text, addedBy: req.user.userId, group: group || await groupFor(text),
+    });
+    res.status(201).json((await forClient([item]))[0]);
   } catch {
     res.status(500).json({ error: 'Failed to add item' });
   }
 });
 
 router.patch('/:id', async (req, res) => {
-  const { checked, text } = req.body;
+  const { checked, text, group } = req.body;
   const patch = {};
   if (typeof checked === 'boolean') {
     patch.checked = checked;
     patch.checkedAt = checked ? new Date() : null;
+    patch.checkedBy = checked ? { userId: req.user.userId, username: req.user.email } : null;
   }
   if (typeof text === 'string' && text.trim()) patch.text = text;
+  if (group !== undefined) {
+    if (!GROUPS.includes(group)) return res.status(400).json({ error: 'unknown group' });
+    patch.group = group;
+  }
   try {
     const item = await GroceryItem.findByIdAndUpdate(req.params.id, patch, { new: true });
     if (!item) return res.status(404).json({ error: 'Item not found' });
-    res.json(item);
+    res.json((await forClient([item]))[0]);
   } catch {
     res.status(500).json({ error: 'Failed to update item' });
   }

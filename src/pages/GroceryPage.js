@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useGrocery } from '../hooks/useGrocery';
 import { fetchGroceryListItems } from '../services/groceryService';
+import { GROCERY_GROUPS, byGroup } from '../utils/groceryGroups';
 
 function firstName(name) {
   return (name || 'Someone').split(' ')[0];
@@ -10,8 +11,21 @@ function formatDay(iso) {
   return new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
-export default function GroceryPage() {
-  const { items, lists, loading, error, add, toggle, remove, clearChecked, newList } = useGrocery();
+// "by Dan · 2:15 PM" (or the day, if it wasn't today)
+function checkedLabel(item) {
+  const who = item.checkedBy ? `by ${firstName(item.checkedBy.name)}` : null;
+  let when = null;
+  if (item.checkedAt) {
+    const d = new Date(item.checkedAt);
+    when = d.toDateString() === new Date().toDateString()
+      ? d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+      : formatDay(item.checkedAt);
+  }
+  return [who, when].filter(Boolean).join(' · ');
+}
+
+export default function GroceryPage({ me }) {
+  const { items, lists, loading, error, add, toggle, setGroup, remove, clearChecked, newList } = useGrocery(me);
   const [starting, setStarting] = useState(false);
   const current = lists.find((l) => l.current);
   const past = lists.filter((l) => !l.current);
@@ -101,11 +115,22 @@ export default function GroceryPage() {
               <p className="text-gray-500 text-sm text-center py-8">The list is empty 🛒</p>
             )}
             {toBuy.length > 0 && (
-              <ul className="bg-gray-900 border border-gray-800 rounded-xl divide-y divide-gray-800 overflow-hidden">
-                {toBuy.map((item) => (
-                  <GroceryRow key={item._id} item={item} onToggle={toggle} onRemove={remove} />
+              <div className="space-y-4">
+                {byGroup(toBuy).map(({ group, items: groupItems }) => (
+                  <section key={group.key}>
+                    <h2 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1.5 px-1">
+                      <span aria-hidden="true">{group.icon}</span>
+                      {group.label}
+                      <span className="text-gray-600 font-normal">{groupItems.length}</span>
+                    </h2>
+                    <ul className="bg-gray-900 border border-gray-800 rounded-xl divide-y divide-gray-800 overflow-hidden">
+                      {groupItems.map((item) => (
+                        <GroceryRow key={item._id} item={item} onToggle={toggle} onRemove={remove} onGroup={setGroup} />
+                      ))}
+                    </ul>
+                  </section>
                 ))}
-              </ul>
+              </div>
             )}
 
             {checked.length > 0 && (
@@ -118,7 +143,7 @@ export default function GroceryPage() {
                 </div>
                 <ul className="bg-gray-900/50 border border-gray-800 rounded-xl divide-y divide-gray-800 overflow-hidden">
                   {checked.map((item) => (
-                    <GroceryRow key={item._id} item={item} onToggle={toggle} onRemove={remove} />
+                    <GroceryRow key={item._id} item={item} onToggle={toggle} onRemove={remove} onGroup={setGroup} />
                   ))}
                 </ul>
               </div>
@@ -184,7 +209,7 @@ function PastList({ list }) {
               {bought.map((i) => (
                 <li key={i._id} className="flex justify-between gap-3 text-gray-300">
                   <span className="break-words min-w-0">✓ {i.text}</span>
-                  {i.checkedAt && <span className="text-xs text-gray-500 shrink-0">{formatDay(i.checkedAt)}</span>}
+                  <span className="text-xs text-gray-500 shrink-0 text-right">{checkedLabel(i)}</span>
                 </li>
               ))}
               {notBought.map((i) => (
@@ -198,10 +223,11 @@ function PastList({ list }) {
   );
 }
 
-function GroceryRow({ item, onToggle, onRemove }) {
+function GroceryRow({ item, onToggle, onRemove, onGroup }) {
+  const group = GROCERY_GROUPS.find((g) => g.key === item.group) || GROCERY_GROUPS[GROCERY_GROUPS.length - 1];
   return (
     <li className="flex items-center">
-      <button onClick={() => onToggle(item)} className="flex-1 min-w-0 flex items-center gap-3 px-4 py-3.5 text-left">
+      <button onClick={() => onToggle(item)} className="flex-1 min-w-0 flex items-center gap-3 pl-4 pr-2 py-3.5 text-left">
         <span
           className={`w-6 h-6 shrink-0 rounded-md border-2 flex items-center justify-center ${
             item.checked ? 'bg-green-600 border-green-600 text-white' : 'border-gray-600'
@@ -209,10 +235,27 @@ function GroceryRow({ item, onToggle, onRemove }) {
         >
           {item.checked && <span className="text-xs leading-none">✓</span>}
         </span>
-        <span className={`break-words ${item.checked ? 'text-gray-500 line-through' : 'text-gray-100'}`}>
-          {item.text}
+        <span className="min-w-0">
+          <span className={`block break-words ${item.checked ? 'text-gray-500 line-through' : 'text-gray-100'}`}>
+            {item.text}
+          </span>
+          {item.checked && checkedLabel(item) && (
+            <span className="block text-xs text-green-500/80">✓ {checkedLabel(item)}</span>
+          )}
         </span>
       </button>
+      {/* Native picker: opens the iOS wheel. The icon shows the current group. */}
+      <label className="relative shrink-0 px-2 py-3.5 text-base opacity-60 hover:opacity-100" title={`Group: ${group.label}`}>
+        <span aria-hidden="true">{group.icon}</span>
+        <select
+          value={group.key}
+          onChange={(e) => onGroup(item, e.target.value)}
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          aria-label={`Group for ${item.text}`}
+        >
+          {GROCERY_GROUPS.map((g) => <option key={g.key} value={g.key}>{g.icon} {g.label}</option>)}
+        </select>
+      </label>
       <button
         onClick={() => onRemove(item._id)}
         className="px-4 py-3.5 text-gray-600 hover:text-red-400"
