@@ -2,9 +2,6 @@
 
 Near-term work. The bigger picture is in [PLAN.md](PLAN.md).
 
-## In progress
-- [ ] Automatic grocery list from purchase history
-
 ## Housekeeping
 - [ ] Replace the CRA boilerplate `src/App.test.js` (fails: Jest can't resolve `react-router-dom` v7) with real tests
 - [ ] Bring `package-lock.json` back in sync so `npm ci` works

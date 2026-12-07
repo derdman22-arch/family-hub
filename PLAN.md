@@ -30,6 +30,7 @@ This replaces the original plan (a Google Sheets–backed finance tracker first)
 - One shared list, grouped by store section; sections remembered per item, else a keyword guess
 - Shows who checked each item off
 - "Clear" starts a new trip and keeps old lists as purchase history
+- "Probably due" suggestions from purchase history (items bought on 3+ trips whose usual gap has about passed): tap to add, or skip for a few days. Home shows a chip when some are due
 
 **St. Pete Daily Digest** (`/digest`)
 - A scheduled Claude task runs each morning, gathers local news, government, openings, events and items near home, and posts them to the token-protected `POST /api/digest/ingest`. The app makes no AI calls itself. Instructions: `docs/digest-agent.md`
@@ -42,7 +43,7 @@ This replaces the original plan (a Google Sheets–backed finance tracker first)
 
 ## Next
 
-- **Automatic grocery list:** suggest the items we buy regularly, from purchase history (in progress)
+- **Smarter grocery suggestions:** weight recent trips, "always buy" staples, learn from skips
 - Grocery push notifications, if they turn out to be wanted
 
 ## Ideas, not scheduled
