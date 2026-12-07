@@ -4,6 +4,7 @@ const Note = require('../models/Note');
 const User = require('../models/User');
 const requireAuth = require('../middleware/auth');
 const { notifyOthers } = require('../lib/push');
+const { parseRepeat, repeatLabel, nextDue } = require('../lib/repeat');
 
 const router = express.Router();
 
@@ -95,6 +96,8 @@ router.post('/', async (req, res) => {
   }
   const dueDate = parseDueDate(req.body.dueDate ?? null);
   if (dueDate === undefined) return res.status(400).json({ error: 'Invalid due date' });
+  const repeat = parseRepeat(req.body.repeat) ?? null;
+  if (repeat === false) return res.status(400).json({ error: 'Invalid repeat' });
   try {
     // null = unassigned; missing or unknown = the creator
     const assignee = assignedTo === null
@@ -105,6 +108,7 @@ router.post('/', async (req, res) => {
       text,
       assignedTo: assignee,
       dueDate,
+      repeat,
       createdBy: { userId: req.user.userId, username: req.user.email },
     });
     const [enriched] = await enrichWithUsers([note]);
@@ -116,7 +120,7 @@ router.post('/', async (req, res) => {
       : `${who} added a to-do`;
     notifyOthers(req.user.userId, {
       title,
-      body: dueDate ? `${note.text} · due ${formatDue(dueDate)}` : note.text,
+      body: [note.text, dueDate && `due ${formatDue(dueDate)}`, repeat && `repeats ${repeatLabel(repeat)}`].filter(Boolean).join(' · '),
     });
   } catch (err) {
     console.error('Create note error:', err.message);
@@ -140,6 +144,9 @@ router.patch('/:id', async (req, res) => {
     if (dueDate === undefined) return res.status(400).json({ error: 'Invalid due date' });
     patch.dueDate = dueDate;
   }
+  const repeat = parseRepeat(req.body.repeat);
+  if (repeat === false) return res.status(400).json({ error: 'Invalid repeat' });
+  if (repeat !== undefined) patch.repeat = repeat;
 
   try {
     if (assignedTo === null) {
@@ -151,15 +158,35 @@ router.patch('/:id', async (req, res) => {
     }
     const before = await Note.findByIdAndUpdate(req.params.id, patch);
     if (!before) return res.status(404).json({ error: 'To-do not found' });
-    const note = await Note.findById(req.params.id);
-    const [enriched] = await enrichWithUsers([note]);
-    res.json(enriched);
+    let note = await Note.findById(req.params.id);
+
+    // A repeating to-do: checking it off creates the next one; unchecking it
+    // takes that copy back off the list (if nobody has finished it yet)
+    let next = null;
+    if (completed === true && !before.completedAt && note.repeat?.unit && !note.nextId) {
+      next = await Note.create({
+        id: randomUUID(),
+        text: note.text,
+        assignedTo: note.assignedTo,
+        dueDate: nextDue(note.dueDate, note.repeat),
+        repeat: { every: note.repeat.every, unit: note.repeat.unit },
+        createdBy: note.createdBy,
+      });
+      note = await Note.findByIdAndUpdate(note._id, { nextId: String(next._id) }, { new: true });
+    } else if (completed === false && before.completedAt && before.nextId) {
+      // If the next one was already finished, keep the link so re-checking this one doesn't add another
+      const { deletedCount } = await Note.deleteOne({ _id: before.nextId, completedAt: null });
+      if (deletedCount) note = await Note.findByIdAndUpdate(note._id, { nextId: null }, { new: true });
+    }
+
+    const [enriched, enrichedNext] = await enrichWithUsers(next ? [note, next] : [note]);
+    res.json(next ? { ...enriched, next: enrichedNext } : enriched);
 
     if (completed === true && !before.completedAt) {
       const user = await User.findById(req.user.userId, 'name');
       notifyOthers(req.user.userId, {
         title: `${firstName(user?.name, req.user.email)} completed a to-do`,
-        body: `✓ ${note.text}`,
+        body: next ? `✓ ${note.text} · next one due ${formatDue(next.dueDate)}` : `✓ ${note.text}`,
       });
     }
   } catch {

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import NavBar from './components/layout/NavBar';
+import QuickAdd from './components/QuickAdd';
 import SignInScreen from './components/auth/SignInScreen';
 import HomePage from './pages/HomePage';
 import TodosPage from './pages/TodosPage';
@@ -30,7 +31,7 @@ function AppShell({ session, onSignOut }) {
     <>
       <NavBar user={me} onSignOut={onSignOut} />
       {/* Bottom padding clears the fixed tab bar on phones */}
-      <div className="bg-gray-950 pb-[calc(4rem_+_env(safe-area-inset-bottom))] md:pb-0">
+      <div className="bg-gray-950 pb-[calc(9rem_+_env(safe-area-inset-bottom))] md:pb-24">
         <Routes>
           <Route path="/" element={<HomePage me={me} users={users} />} />
           <Route path="/todos" element={<TodosPage me={me} users={users} />} />
@@ -41,6 +42,7 @@ function AppShell({ session, onSignOut }) {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>
+      <QuickAdd me={me} users={users} />
     </>
   );
 }

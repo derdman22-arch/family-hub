@@ -13,6 +13,7 @@ const pushRoutes = require('./routes/push');
 const userRoutes = require('./routes/users');
 const digestRoutes = require('./routes/digest');
 const { startDigestWatchdog } = require('./lib/digest/watchdog');
+const { startMorningHeadsUp } = require('./lib/morning');
 const { key: tokenEncryptionKey } = require('./lib/tokenCrypto');
 
 for (const name of ['JWT_SECRET', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'TOKEN_ENCRYPTION_KEY']) {
@@ -68,5 +69,6 @@ connectDB()
   .then(() => {
     app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
     startDigestWatchdog();
+    startMorningHeadsUp();
   })
   .catch((err) => { console.error(err); process.exit(1); });

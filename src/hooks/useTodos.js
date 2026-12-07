@@ -29,8 +29,8 @@ export function useTodos(myId) {
 
   const replace = (updated) => setTodos((prev) => prev.map((t) => (t._id === updated._id ? updated : t)));
 
-  async function add(text, assignedTo, dueDate = null) {
-    const todo = await createTodo({ text, assignedTo, dueDate });
+  async function add(text, assignedTo, dueDate = null, repeat = null) {
+    const todo = await createTodo({ text, assignedTo, dueDate, repeat });
     setTodos((prev) => [todo, ...prev]);
   }
 
@@ -40,7 +40,12 @@ export function useTodos(myId) {
       ? { ...t, ...patch, ...('completed' in patch && { completedAt: patch.completed ? new Date().toISOString() : null }) }
       : t)));
     try {
-      replace(await patchTodo(id, patch));
+      // Checking off a repeating to-do also returns the next one
+      const { next, ...updated } = await patchTodo(id, patch);
+      replace(updated);
+      if (next) setTodos((prev) => [next, ...prev]);
+      // Unchecking one takes its next copy back off the list on the server
+      if (patch.completed === false && updated.repeat) load();
     } catch (err) {
       setError(err.message);
       load();

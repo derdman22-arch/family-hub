@@ -4,6 +4,7 @@ import NotificationsBanner from '../components/NotificationsBanner';
 import {
   PageHeader, Button, inputClass, EmptyState, ErrorNote, SkeletonRows, CheckCircle,
 } from '../components/ui';
+import { REPEAT_PRESETS, REPEAT_UNITS, sameRepeat, repeatLabel } from '../utils/repeat';
 import {
   toDateStr, addDays, todayStr, dueKey, dueInfo, DUE_TONE_CLASS, sortOpenTodos,
 } from '../utils/dates';
@@ -28,7 +29,7 @@ const chipClass = (active) => `inline-flex items-center min-h-[34px] px-3 rounde
 }`;
 
 // value is a user id, or null for unassigned ("Anyone")
-function PersonChips({ people, value, onChange, me }) {
+export function PersonChips({ people, value, onChange, me }) {
   return (
     <div className="flex gap-1.5">
       {people.map((p) => (
@@ -43,8 +44,8 @@ function PersonChips({ people, value, onChange, me }) {
   );
 }
 
-// Quick picks for a complete-by date, plus a full date picker
-function DueDatePicker({ value, onChange }) {
+// Quick picks for a due date, plus a full date picker
+export function DueDatePicker({ value, onChange }) {
   const today = todayStr();
   const tomorrow = toDateStr(addDays(new Date(), 1));
   const custom = value && value !== today && value !== tomorrow;
@@ -57,7 +58,7 @@ function DueDatePicker({ value, onChange }) {
         {custom ? new Date(`${value}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Pick date'}
         <input
           type="date"
-          aria-label="Pick a complete-by date"
+          aria-label="Pick a due date"
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
           value={value || ''}
           min={today}
@@ -72,6 +73,63 @@ function DueDatePicker({ value, onChange }) {
     </div>
   );
 }
+
+// How often a to-do repeats: quick picks, or "Every N days/weeks/months/years"
+export function RepeatPicker({ value, onChange }) {
+  const isPreset = !value || REPEAT_PRESETS.some((p) => sameRepeat(p, value));
+  const [custom, setCustom] = useState(!isPreset);
+  const every = value?.every || 2;
+  const unit = value?.unit || 'month';
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-1.5 flex-wrap">
+        {REPEAT_PRESETS.map((p) => (
+          <button key={p.label} type="button" className={chipClass(!custom && sameRepeat(p, value))}
+            onClick={() => { setCustom(false); onChange({ every: p.every, unit: p.unit }); }}>
+            {p.label}
+          </button>
+        ))}
+        <button type="button" className={chipClass(custom)}
+          onClick={() => { setCustom(true); onChange(isPreset ? { every: 2, unit: 'month' } : { every, unit }); }}>
+          Custom
+        </button>
+        {value && (
+          <button type="button" onClick={() => { setCustom(false); onChange(null); }} className="text-xs text-gray-400 hover:text-gray-200 px-1 py-2">
+            Don't repeat
+          </button>
+        )}
+      </div>
+      {custom && (
+        <div className="flex items-center gap-2 text-sm text-gray-300">
+          Every
+          <input
+            type="number" inputMode="numeric" min="1" max="99" aria-label="Repeat every"
+            className="w-16 bg-gray-900 border border-gray-700 rounded-lg px-2 py-1.5 text-white text-center focus:outline-none focus:border-blue-500"
+            value={every}
+            onChange={(e) => {
+              const n = Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 1));
+              onChange({ every: n, unit });
+            }}
+          />
+          <select
+            aria-label="Repeat unit"
+            className="bg-gray-900 border border-gray-700 rounded-lg px-2 py-1.5 text-white focus:outline-none focus:border-blue-500"
+            value={unit}
+            onChange={(e) => onChange({ every, unit: e.target.value })}
+          >
+            {REPEAT_UNITS.map((u) => <option key={u} value={u}>{every === 1 ? u : `${u}s`}</option>)}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const RepeatIcon = () => (
+  <svg viewBox="0 0 20 20" className="inline w-3.5 h-3.5 -mt-0.5 mr-0.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+    <path d="M4 9a6 6 0 0 1 10.5-3.5L16 7M16 3v4h-4M16 11a6 6 0 0 1-10.5 3.5L4 13M4 17v-4h4" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
 
 function TodoItem({ todo, me, people, showOwner, onUpdate, onRemove }) {
   const [editing, setEditing] = useState(false);
@@ -106,8 +164,16 @@ function TodoItem({ todo, me, people, showOwner, onUpdate, onRemove }) {
           autoFocus
         />
         <div className="flex items-center gap-2 text-xs text-gray-500">
-          Complete by
+          <span className="w-14">Due</span>
           <DueDatePicker value={dueKey(todo.dueDate)} onChange={(d) => onUpdate(todo._id, { dueDate: d })} />
+        </div>
+        <div className="flex items-start gap-2 text-xs text-gray-500">
+          <span className="w-14 py-2">Repeats</span>
+          <RepeatPicker value={todo.repeat} onChange={(r) => onUpdate(todo._id, {
+            repeat: r,
+            // A repeat needs a date to count from
+            ...(r && !todo.dueDate && { dueDate: todayStr() }),
+          })} />
         </div>
         <div className="flex items-center justify-between gap-2 flex-wrap">
           {people.length > 1 ? (
@@ -139,6 +205,7 @@ function TodoItem({ todo, me, people, showOwner, onUpdate, onRemove }) {
         <div className={`break-words ${done ? 'text-gray-500 line-through' : 'text-gray-100'}`}>{todo.text}</div>
         <div className="text-xs text-gray-400 mt-0.5">
           {due && <span className={`font-medium ${DUE_TONE_CLASS[due.tone]}`}>{due.label}{meta && ' · '}</span>}
+          {!done && todo.repeat && <span className="text-violet-300"><RepeatIcon />{repeatLabel(todo.repeat)} · </span>}
           {meta}
         </div>
       </button>
@@ -155,6 +222,8 @@ export default function TodosPage({ me, users }) {
   const [assignee, setAssignee] = useState(me.id);
   const [dueDate, setDueDate] = useState(null);
   const [showDate, setShowDate] = useState(false);
+  const [repeat, setRepeat] = useState(null);
+  const [showRepeat, setShowRepeat] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState(null);
   const [showDone, setShowDone] = useState(false);
@@ -170,11 +239,13 @@ export default function TodosPage({ me, users }) {
     setAdding(true);
     setAddError(null);
     try {
-      await add(text.trim(), assignee, dueDate);
+      await add(text.trim(), assignee, repeat && !dueDate ? todayStr() : dueDate, repeat);
       setText('');
       // Back to a quick, undated add for the next one
       setDueDate(null);
       setShowDate(false);
+      setRepeat(null);
+      setShowRepeat(false);
     } catch (err) {
       setAddError(err.message);
     } finally {
@@ -224,20 +295,36 @@ export default function TodosPage({ me, users }) {
                 <PersonChips people={people} me={me} value={assignee} onChange={setAssignee} />
               </>
             )}
-            {!showDate && (
-              <button type="button" onClick={() => setShowDate(true)} className={`${chipClass(false)} ml-auto`}>
-                + Complete by
-              </button>
-            )}
+            <span className="flex gap-1.5">
+              {!showDate && (
+                <button type="button" onClick={() => setShowDate(true)} className={chipClass(false)}>
+                  + Due date
+                </button>
+              )}
+              {!showRepeat && (
+                <button type="button" onClick={() => { setShowRepeat(true); setRepeat({ every: 1, unit: 'week' }); }} className={chipClass(false)}>
+                  <RepeatIcon /> Repeat
+                </button>
+              )}
+            </span>
           </div>
           {showDate && (
             <div className="flex items-center gap-2 mt-2 text-xs text-gray-500">
-              Complete by
+              <span className="w-14">Due</span>
               <DueDatePicker
                 value={dueDate}
                 onChange={(d) => { setDueDate(d); if (!d) setShowDate(false); }}
               />
             </div>
+          )}
+          {showRepeat && (
+            <div className="flex items-start gap-2 mt-2 text-xs text-gray-500">
+              <span className="w-14 py-2">Repeats</span>
+              <RepeatPicker value={repeat} onChange={(r) => { setRepeat(r); if (!r) setShowRepeat(false); }} />
+            </div>
+          )}
+          {showRepeat && repeat && !dueDate && (
+            <p className="text-xs text-gray-500 mt-1 ml-16">Starts today. Pick a due date to start on another day.</p>
           )}
           <ErrorNote className="mt-2">{addError}</ErrorNote>
         </form>
