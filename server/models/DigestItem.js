@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 // One story in a day's digest (collection `digestitems`), posted by the
 // scheduled digest agent. We keep the headline, a short summary and the link;
 // the story itself stays on the source's site.
-const CATEGORIES = ['government', 'food', 'fun', 'development', 'news'];
+const CATEGORIES = ['government', 'food', 'fun', 'development', 'news', 'tech', 'reality'];
 
 const digestItemSchema = new mongoose.Schema(
   {
