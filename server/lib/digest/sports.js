@@ -42,7 +42,7 @@ function toGame(team, event) {
 }
 
 // Games played in the last 3 days and games in the next 7, across all teams
-async function fetchGames(now = new Date()) {
+async function fetchGamesUncached(now = new Date()) {
   const results = await Promise.allSettled(TEAMS.map(async (t) => {
     const data = await getJson(`https://site.api.espn.com/apis/site/v2/sports/${t.path}/teams/${t.id}/schedule`);
     return (data.events || []).map((e) => toGame(t, e)).filter(Boolean);
@@ -64,6 +64,16 @@ async function fetchGames(now = new Date()) {
   recent.sort((a, b) => b.date - a.date);
   upcoming.sort((a, b) => a.date - b.date);
   return { recent, upcoming, errors };
+}
+
+// Looked up live when the page opens, cached 15 minutes
+const CACHE_MS = 15 * 60 * 1000;
+let cache = null;
+async function fetchGames() {
+  if (cache && Date.now() - cache.at < CACHE_MS) return cache.value;
+  const value = await fetchGamesUncached();
+  if (value.errors.length < TEAMS.length) cache = { at: Date.now(), value };
+  return value;
 }
 
 module.exports = { TEAMS, fetchGames, toGame };

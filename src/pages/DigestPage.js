@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { fetchDigest, fetchWeather, refreshDigest } from '../services/digestService';
+import { fetchDigest, fetchWeather, fetchSports } from '../services/digestService';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 
 const SECTIONS = [
@@ -149,10 +149,8 @@ function Story({ item }) {
     <li className="py-3">
       <a href={item.url} target="_blank" rel="noopener noreferrer" className="block group">
         <div className="text-[15px] font-medium text-white leading-snug group-active:text-blue-300">{item.title}</div>
-        {(item.summary || item.teaser) && (
-          <p className={`text-sm text-gray-400 mt-1 ${item.summary ? '' : 'line-clamp-2'}`}>{item.summary || item.teaser}</p>
-        )}
-        <div className="text-xs text-gray-500 mt-1">{item.source} · {ago(item.publishedAt)}</div>
+        {item.summary && <p className="text-sm text-gray-400 mt-1">{item.summary}</p>}
+        <div className="text-xs text-gray-500 mt-1">{item.source}{item.publishedAt ? ` · ${ago(item.publishedAt)}` : ''}</div>
       </a>
     </li>
   );
@@ -161,29 +159,17 @@ function Story({ item }) {
 export default function DigestPage() {
   const [digest, setDigest] = useState(undefined);
   const [weather, setWeather] = useState(null);
+  const [sports, setSports] = useState(null);
   const [error, setError] = useState(null);
   const [weatherError, setWeatherError] = useState(null);
-  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(() => {
-    fetchDigest().then(setDigest).catch((err) => setError(err.message));
+    fetchDigest().then((d) => { setDigest(d); setError(null); }).catch((err) => setError(err.message));
     fetchWeather().then((w) => { setWeather(w); setWeatherError(null); }).catch((err) => setWeatherError(err.message));
+    fetchSports().then(setSports).catch(() => {}); // the card just stays hidden
   }, []);
   useEffect(() => { load(); }, [load]);
   useLiveRefresh(load);
-
-  async function handleRefresh() {
-    setRefreshing(true);
-    setError(null);
-    try {
-      await refreshDigest();
-      load();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setRefreshing(false);
-    }
-  }
 
   const items = digest?.items || [];
   const dateLabel = digest
@@ -192,28 +178,19 @@ export default function DigestPage() {
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-6">
-      <div className="flex items-end justify-between mb-4">
-        <div>
-          <h1 className="text-2xl font-bold text-white">Daily Digest</h1>
-          <p className="text-sm text-gray-400">{dateLabel ? `St. Pete · ${dateLabel}` : 'St. Pete'}</p>
-        </div>
-        <button
-          onClick={handleRefresh}
-          disabled={refreshing}
-          className="text-sm text-blue-400 disabled:text-gray-600 px-2 py-1"
-        >
-          {refreshing ? 'Refreshing…' : 'Refresh'}
-        </button>
+      <div className="mb-4">
+        <h1 className="text-2xl font-bold text-white">Daily Digest</h1>
+        <p className="text-sm text-gray-400">{dateLabel ? `St. Pete · ${dateLabel}` : 'St. Pete'}</p>
       </div>
 
       {error && <p className="mb-4 text-sm text-red-400">{error}</p>}
 
       <WeatherCard weather={weather} error={weatherError} />
 
-      {digest === undefined && <div className="h-40 animate-pulse bg-gray-900 rounded-2xl" />}
+      {digest === undefined && !error && <div className="h-40 animate-pulse bg-gray-900 rounded-2xl mb-4" />}
       {digest === null && (
         <Card>
-          <p className="text-sm text-gray-400">No digest yet. Tap Refresh to collect today's St. Pete news.</p>
+          <p className="text-sm text-gray-400">No digest yet. The first one arrives the morning after it's set up.</p>
         </Card>
       )}
 
@@ -223,7 +200,7 @@ export default function DigestPage() {
         </Card>
       )}
 
-      {digest && <SportsCard recent={digest.recentGames || []} upcoming={digest.upcomingGames || []} />}
+      {sports && <SportsCard recent={sports.recent} upcoming={sports.upcoming} />}
 
       {SECTIONS.map((s) => {
         const list = items.filter((i) => i.category === s.key);
@@ -235,12 +212,9 @@ export default function DigestPage() {
         );
       })}
 
-      {digest && (
-        <p className="text-xs text-gray-600 text-center mt-2">
-          From St. Pete Rising, St. Pete Catalyst and I Love the Burg · weather from the National Weather Service
-          {digest.writtenBy !== 'rules' && ' · picked and summarized by Claude'}
-        </p>
-      )}
+      <p className="text-xs text-gray-600 text-center mt-2">
+        Stories picked and summarized by Claude each morning · weather from the National Weather Service · scores from ESPN
+      </p>
     </div>
   );
 }

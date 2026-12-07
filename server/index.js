@@ -12,7 +12,6 @@ const calendarRoutes = require('./routes/calendar');
 const pushRoutes = require('./routes/push');
 const userRoutes = require('./routes/users');
 const digestRoutes = require('./routes/digest');
-const { startDigestSchedule } = require('./lib/digest/schedule');
 const { key: tokenEncryptionKey } = require('./lib/tokenCrypto');
 
 for (const name of ['JWT_SECRET', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'TOKEN_ENCRYPTION_KEY']) {
@@ -56,13 +55,12 @@ app.use('/api/grocery', groceryRoutes);
 app.use('/api/calendar', calendarRoutes);
 app.use('/api/push', pushRoutes);
 app.use('/api/users', userRoutes);
+// The scheduled digest agent posts with a shared token; limit guesses at it
+app.use('/api/digest/ingest', authLimiter);
 app.use('/api/digest', digestRoutes);
 
 app.get('/api/health', (_, res) => res.json({ ok: true }));
 
 connectDB()
-  .then(() => {
-    app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
-    startDigestSchedule();
-  })
+  .then(() => app.listen(PORT, () => console.log(`Server running on port ${PORT}`)))
   .catch((err) => { console.error(err); process.exit(1); });

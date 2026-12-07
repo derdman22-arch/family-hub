@@ -1,26 +1,25 @@
 const mongoose = require('mongoose');
 
-// One local story collected for the Daily Digest (collection `digestitems`).
-// Keyed on its link so the daily run never saves the same story twice. We keep
-// only the headline, a short teaser and the link: the story itself stays on
-// the source's site.
+// One story in a day's digest (collection `digestitems`), posted by the
+// scheduled digest agent. We keep the headline, a short summary and the link;
+// the story itself stays on the source's site.
+const CATEGORIES = ['government', 'food', 'fun', 'development', 'news'];
+
 const digestItemSchema = new mongoose.Schema(
   {
-    url:         { type: String, required: true, unique: true },
+    date:        { type: String, required: true },    // the digest's day, YYYY-MM-DD
+    url:         { type: String, required: true },
     source:      { type: String, required: true },
     title:       { type: String, required: true },
-    teaser:      { type: String, default: '' },   // from the feed, trimmed
-    summary:     { type: String, default: null }, // Claude's one-liner, when used
-    category:    { type: String, enum: ['government', 'food', 'fun', 'development', 'news'], default: 'news' },
-    imageUrl:    { type: String, default: null },
-    publishedAt: { type: Date, required: true },
-    // The digest (YYYY-MM-DD, Eastern) that featured it, if any
-    featuredOn:  { type: String, default: null },
+    summary:     { type: String, default: '' },
+    category:    { type: String, enum: CATEGORIES, default: 'news' },
+    publishedAt: { type: Date, default: null },
+    order:       { type: Number, default: 0 },        // the agent's ranking within the day
   },
   { timestamps: true }
 );
 
-digestItemSchema.index({ publishedAt: -1 });
-digestItemSchema.index({ featuredOn: 1 });
+digestItemSchema.index({ date: 1, url: 1 }, { unique: true });
 
 module.exports = mongoose.model('DigestItem', digestItemSchema);
+module.exports.CATEGORIES = CATEGORIES;
