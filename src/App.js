@@ -32,7 +32,7 @@ function AppShell({ session, onSignOut }) {
         <Routes>
           <Route path="/" element={<TodosPage me={me} users={users} />} />
           <Route path="/calendar" element={<CalendarPage />} />
-          <Route path="/grocery" element={<GroceryPage />} />
+          <Route path="/grocery" element={<GroceryPage me={me} />} />
           <Route path="/overview" element={<OverviewPage me={me} users={users} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -5,7 +5,8 @@ import {
 } from '../services/groceryService';
 import { useLiveRefresh } from './useLiveRefresh';
 
-export function useGrocery() {
+// me: the signed-in user, shown as the checker until the server answers
+export function useGrocery(me) {
   const [items, setItems] = useState([]);
   const [lists, setLists] = useState([]); // newest (current) first
   const [loading, setLoading] = useState(true);
@@ -30,10 +31,12 @@ export function useGrocery() {
   useLiveRefresh(load);
 
   // Each change is applied locally first so the list feels instant in the store
+  // If the request returns the updated item, it replaces the local copy.
   async function run(optimistic, request) {
     setItems(optimistic);
     try {
-      await request();
+      const updated = await request();
+      if (updated?._id) setItems((prev) => prev.map((i) => (i._id === updated._id ? updated : i)));
     } catch (err) {
       setError(err.message);
       load();
@@ -46,8 +49,18 @@ export function useGrocery() {
   }
 
   const toggle = (item) => run(
-    (prev) => prev.map((i) => (i._id === item._id ? { ...i, checked: !i.checked } : i)),
+    (prev) => prev.map((i) => (i._id === item._id ? {
+      ...i,
+      checked: !item.checked,
+      checkedAt: item.checked ? null : new Date().toISOString(),
+      checkedBy: item.checked ? null : { userId: me?.id, name: me?.name },
+    } : i)),
     () => patchGroceryItem(item._id, { checked: !item.checked })
+  );
+
+  const setGroup = (item, group) => run(
+    (prev) => prev.map((i) => (i._id === item._id ? { ...i, group } : i)),
+    () => patchGroceryItem(item._id, { group })
   );
 
   const remove = (id) => run(
@@ -66,5 +79,5 @@ export function useGrocery() {
     await load();
   }
 
-  return { items, lists, loading, error, add, toggle, remove, clearChecked, newList };
+  return { items, lists, loading, error, add, toggle, setGroup, remove, clearChecked, newList };
 }

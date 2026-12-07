@@ -34,7 +34,7 @@ Copy `.env.example` → `.env.local` (frontend) and `server/.env.example` → `s
 - `/api/auth` (rate-limited, keyed on the client IP Vercel forwards)
 - `/api/calendar/events` — proxies Google Calendar (list/create/patch/delete) as the requesting user via `lib/google.js`, which refreshes and caches access tokens in memory
 - `/api/notes` — to-dos (model `Note`, collection `notes`). `assignedTo` is whose list it's on; older notes without it belong to their creator (`Note.openFor`). Completed to-dos older than 30 days aren't returned. Creating or completing one calls `lib/push.notifyOthers`, which pushes to every other user's devices with their open-to-do count as the badge
-- `/api/grocery` — one shared list (`GroceryItem`)
+- `/api/grocery` — shared grocery lists (`GroceryList`, `GroceryItem`). Items record who checked them off (`checkedBy`) and a store section (`group`, keys in `lib/groceryGroups.js`, mirrored in `src/utils/groceryGroups.js`). New items reuse the section the same text was last filed under, else a keyword guess
 - `/api/push` — VAPID public key, subscribe/unsubscribe (`PushSubscription`, one per device)
 - `/api/users` — family members, for the per-person to-do tabs
 - `/api/health`
