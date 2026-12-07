@@ -234,6 +234,11 @@ function Teams({ sports, onChange }) {
 
 // ── Watch list ───────────────────────────────────────────────────────────────
 
+const WATCH_EXAMPLES = [
+  'Keep me posted on anything around Flock cameras near me',
+  'Let me know when Stick Figure is playing in my area',
+];
+
 function WatchList({ watch, setWatch, matches, todayKey }) {
   const [text, setText] = useState('');
   const [error, setError] = useState(null);
@@ -281,7 +286,7 @@ function WatchList({ watch, setWatch, matches, todayKey }) {
         <div className="px-4 py-3">
           {count === 0 ? (
             <p className="text-sm text-gray-300 leading-relaxed">
-              Type what you'd like to hear about, the way you'd say it to a friend. Each morning the digest looks for it around St. Pete and shows what it finds right here.
+              Ask the digest to keep an eye out for something, and each morning it shows what it finds right here.
             </p>
           ) : (
             <>
@@ -303,13 +308,22 @@ function WatchList({ watch, setWatch, matches, todayKey }) {
             </>
           )}
 
+          <p className="text-sm text-gray-300 mt-3">Ask the way you'd ask a friend, for example:</p>
+          <div className="mt-1.5 flex flex-col items-start gap-1.5">
+            {WATCH_EXAMPLES.map((ex) => (
+              <button key={ex} type="button" onClick={() => setText(ex)}
+                className="text-left text-sm italic text-violet-200 bg-violet-950/40 border border-violet-900/60 rounded-xl px-3 py-1.5 active:bg-violet-900/40">
+                “{ex}”
+              </button>
+            ))}
+          </div>
           <form onSubmit={handleAdd} className="flex gap-2 mt-3">
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
               maxLength={120}
               aria-label="Add to watch list"
-              placeholder="e.g. events at the beach"
+              placeholder="What should we watch for?"
               className="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded-xl px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
             />
             <button type="submit" disabled={!text.trim()} className="px-3 py-2 rounded-xl bg-blue-600 text-sm font-medium text-white disabled:bg-gray-800 disabled:text-gray-500">
@@ -318,7 +332,7 @@ function WatchList({ watch, setWatch, matches, todayKey }) {
           </form>
           {error && <p className="text-xs text-red-400 mt-2">{error}</p>}
           <p className="text-[11px] text-gray-500 mt-2 leading-relaxed">
-            Plain phrases work best, like “events at St. Pete Beach”, “Santa visits for kids” or a band's name. New entries are checked starting tomorrow morning, and you'll get a notification when something turns up. Tap × to stop watching.
+            Tap an example to start with it. Requests are checked every morning starting tomorrow, and you'll get a notification when something turns up. Tap × to stop watching.
           </p>
         </div>
       </Panel>
