@@ -253,7 +253,8 @@ function formDefaults(event, defaultDate) {
 
 // ─── Add / Edit Event Modal ───────────────────────────────────────────────────
 
-export function EventFormModal({ event, defaultDate, onClose, onSave }) {
+// header: optional content under the title (Quick add puts its kind switcher there)
+export function EventFormModal({ event, defaultDate, onClose, onSave, header = null }) {
   const [defaults] = useState(() => formDefaults(event, defaultDate));
   const [title, setTitle] = useState(defaults.title);
   const [date, setDate] = useState(defaults.date);
@@ -342,6 +343,7 @@ export function EventFormModal({ event, defaultDate, onClose, onSave }) {
             ✕
           </button>
         </div>
+        {header && <div className="px-6 pb-4">{header}</div>}
 
         <form onSubmit={handleSubmit} className="px-6 pb-6 space-y-4">
           <input
