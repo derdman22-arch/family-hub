@@ -242,7 +242,8 @@ export default function HomePage({ me, users }) {
       <NotificationsBanner />
 
       <WeatherHeadsUp events={calendar} weather={weather} />
-      <WeekAtAGlance id="week" title="Week at a glance" collapsible storageKey="fh_home_week_open" events={calendar} error={calendarError} todayKey={todayKey} />
+      <WeekAtAGlance id="week" title="Week at a glance" collapsible storageKey="fh_home_week_open" events={calendar} error={calendarError} todayKey={todayKey}
+        todos={loading ? null : todos} people={people} meId={me.id} onCompleteTodo={(t) => update(t._id, { completed: true })} />
       <DigestBrief digest={digest} weather={weather} sports={sports} todayKey={todayKey} />
       <TodosDue todos={todos} loading={loading} people={people} stats={stats}
         onComplete={(t) => update(t._id, { completed: true })} />

@@ -18,8 +18,25 @@ const KINDS = [
   { id: 'event', label: 'Event', icon: '🗓️' },
 ];
 const KIND_KEY = 'fh_quickadd_kind';
+// The + opens on the last of these used. Events aren't remembered, so the
+// button never reopens straight into the calendar form.
+const REMEMBERED = ['todo', 'grocery'];
+const startKind = () => (REMEMBERED.includes(localStorage.getItem(KIND_KEY)) ? localStorage.getItem(KIND_KEY) : 'todo');
 
 const changed = () => window.dispatchEvent(new Event('fh:changed'));
+
+function KindTabs({ kind, onPick, className = '' }) {
+  return (
+    <div className={`grid grid-cols-3 gap-1 bg-gray-950 border border-gray-800 rounded-xl p-1 ${className}`} role="tablist" aria-label="What to add">
+      {KINDS.map((k) => (
+        <button key={k.id} type="button" role="tab" aria-selected={kind === k.id} onClick={() => onPick(k.id)}
+          className={`min-h-[40px] rounded-lg text-sm font-medium transition-colors ${kind === k.id ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white'}`}>
+          <span aria-hidden="true" className="mr-1">{k.icon}</span>{k.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function TodoForm({ me, users, onDone }) {
   const people = [users.find((u) => u.id === me.id) || me, ...users.filter((u) => u.id !== me.id)];
@@ -121,7 +138,7 @@ function GroceryForm() {
 export default function QuickAdd({ me, users }) {
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
-  const [kind, setKind] = useState(() => localStorage.getItem(KIND_KEY) || 'todo');
+  const [kind, setKind] = useState(startKind);
   const [toast, setToast] = useState(null);
 
   useEffect(() => {
@@ -141,7 +158,7 @@ export default function QuickAdd({ me, users }) {
 
   function pick(id) {
     setKind(id);
-    localStorage.setItem(KIND_KEY, id);
+    if (REMEMBERED.includes(id)) localStorage.setItem(KIND_KEY, id);
   }
 
   function done(message) {
@@ -153,7 +170,7 @@ export default function QuickAdd({ me, users }) {
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => { setKind(startKind()); setOpen(true); }}
         aria-label="Quick add"
         className="fixed z-30 right-4 bottom-[calc(4rem_+_env(safe-area-inset-bottom)_+_1rem)] md:bottom-6 md:right-6 w-14 h-14 rounded-full bg-blue-600 text-white shadow-lg shadow-black/40 flex items-center justify-center hover:bg-blue-500 active:bg-blue-700"
       >
@@ -170,6 +187,7 @@ export default function QuickAdd({ me, users }) {
 
       {open && kind === 'event' && (
         <EventFormModal
+          header={<KindTabs kind={kind} onPick={pick} />}
           onClose={() => setOpen(false)}
           onSave={async (body) => { await createEvent(body); changed(); setToast(`Added "${body.summary}" to the calendar`); }}
         />
@@ -188,14 +206,7 @@ export default function QuickAdd({ me, users }) {
               <h2 className="text-lg font-semibold text-white">Quick add</h2>
               <button type="button" onClick={() => setOpen(false)} className="-mr-2 px-3 py-2 text-sm text-gray-400 hover:text-white">Close</button>
             </div>
-            <div className="grid grid-cols-3 gap-1 bg-gray-950 border border-gray-800 rounded-xl p-1 mb-4" role="tablist" aria-label="What to add">
-              {KINDS.map((k) => (
-                <button key={k.id} type="button" role="tab" aria-selected={kind === k.id} onClick={() => pick(k.id)}
-                  className={`min-h-[40px] rounded-lg text-sm font-medium transition-colors ${kind === k.id ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white'}`}>
-                  <span aria-hidden="true" className="mr-1">{k.icon}</span>{k.label}
-                </button>
-              ))}
-            </div>
+            <KindTabs kind={kind} onPick={pick} className="mb-4" />
             {kind === 'todo' && <TodoForm me={me} users={users} onDone={done} />}
             {kind === 'grocery' && <GroceryForm />}
           </div>

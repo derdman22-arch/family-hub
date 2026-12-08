@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Section, Panel, SectionLink } from './ui';
-import { toDateStr, addDays } from '../utils/dates';
+import { toDateStr, addDays, dueKey } from '../utils/dates';
+import { repeatDatesBetween, repeatLabel } from '../utils/repeat';
 
 // Pieces shared by the Digest page and the Home page
 
@@ -54,10 +55,58 @@ const eventsOn = (events, key) => events
   .filter((ev) => calStart(ev) <= key && key <= calEnd(ev))
   .sort((a, b) => (!!b.start.date - !!a.start.date) || String(a.start.dateTime).localeCompare(String(b.start.dateTime)));
 
+// Open to-dos by the day they're due over the week shown. Overdue ones sit on
+// today. A repeating to-do also shows its later repeats in the week as a
+// preview (only the current copy exists until it's checked off).
+function todosByDay(todos, days) {
+  const byDay = Object.fromEntries(days.map((k) => [k, []]));
+  const [first, last] = [days[0], days[days.length - 1]];
+  for (const t of todos || []) {
+    const key = dueKey(t.dueDate);
+    if (t.completedAt || !key || key > last) continue;
+    const day = key < first ? first : key;
+    byDay[day].push({ todo: t, overdue: key < first });
+    for (const k of repeatDatesBetween(key, t.repeat, day, last)) byDay[k].push({ todo: t, preview: true });
+  }
+  for (const k of days) byDay[k].sort((a, b) => (!!a.preview - !!b.preview) || (!!b.overdue - !!a.overdue));
+  return byDay;
+}
+
+const PERSON_COLORS = ['#3B82F6', '#D97706']; // same as Home and Overview
+const OTHER_COLOR = '#6B7280';
+
+function TodoLine({ entry, people, meId, onComplete }) {
+  const { todo, overdue, preview } = entry;
+  const idx = people.findIndex((p) => p.id === todo.assignedTo);
+  const owner = todo.assignedTo == null ? 'Anyone' : todo.assignedTo === meId ? null : (people[idx]?.name || '').split(' ')[0];
+  return (
+    <li className={`flex items-center gap-2 text-sm ${preview ? 'opacity-60' : ''}`}>
+      <span className="w-14 shrink-0 flex items-center gap-1.5">
+        {preview || !onComplete ? (
+          <span className={`w-5 h-5 rounded-md border-2 ${preview ? 'border-dashed border-gray-600' : 'border-amber-500/70'}`} aria-hidden="true" />
+        ) : (
+          <button type="button" onClick={() => onComplete(todo)} aria-label={`Mark "${todo.text}" done`}
+            className="group -m-2.5 p-2.5">
+            <span className="block w-5 h-5 rounded-md border-2 border-amber-500/70 group-hover:border-green-500 group-active:bg-green-600/40" />
+          </button>
+        )}
+        <span className="text-[10px] uppercase tracking-wide text-amber-400/80">Due</span>
+      </span>
+      <span className="min-w-0 flex-1 flex items-center gap-1.5">
+        <span className={`truncate ${preview ? 'text-gray-300' : 'text-amber-100'}`}>{todo.text}</span>
+        <span className="inline-block w-2 h-2 shrink-0 rounded-full" style={{ background: PERSON_COLORS[idx] || OTHER_COLOR }} aria-hidden="true" />
+        {owner && <span className="shrink-0 text-xs text-gray-400">{owner}</span>}
+        {overdue && <span className="shrink-0 text-xs text-red-400">overdue</span>}
+        {preview && <span className="shrink-0 text-xs text-violet-300" title={`Repeats ${repeatLabel(todo.repeat).toLowerCase()}`}>↻ repeat</span>}
+      </span>
+    </li>
+  );
+}
+
 const whenOn = (ev, key) => (ev.start.date ? 'All day' : calStart(ev) < key ? 'cont.' : timeOf(ev.start.dateTime));
 
 // One line for the collapsed view: what's left today, and the week's count
-function WeekSummary({ events, todayKey, days }) {
+function WeekSummary({ events, todayKey, days, todoDays }) {
   const now = Date.now();
   const today = eventsOn(events, todayKey).filter((ev) => ev.start.date || new Date(ev.end.dateTime) > now);
   const total = new Set(days.flatMap((key) => eventsOn(events, key).map((ev) => ev.id))).size;
@@ -69,15 +118,29 @@ function WeekSummary({ events, todayKey, days }) {
           ? <span className="text-gray-400">nothing else planned</span>
           : today.map((ev) => `${ev.summary || '(No title)'}${ev.start.date ? '' : ` ${timeOf(ev.start.dateTime)}`}`).join(' · ')}
       </p>
-      <p className="text-xs text-gray-400 mt-0.5">{total} event{total === 1 ? '' : 's'} in the next 7 days</p>
+      <p className="text-xs text-gray-400 mt-0.5">
+        {total} event{total === 1 ? '' : 's'}
+        {todoDays && (() => {
+          const n = days.reduce((sum, k) => sum + todoDays[k].filter((e) => !e.preview).length, 0);
+          const today = todoDays[todayKey].filter((e) => !e.preview).length;
+          return <> and {n} to-do{n === 1 ? '' : 's'} due{today > 0 && <span className="text-amber-300"> ({today} today)</span>}</>;
+        })()}
+        {' '}in the next 7 days
+      </p>
     </div>
   );
 }
 
 // collapsible: show a Hide/Show toggle; the choice is remembered on this device
-export function WeekAtAGlance({ events, error, todayKey, id = 'week', title = 'Your week', collapsible = false, storageKey = 'fh_week_open' }) {
+// todos (optional): open to-dos to show on the day they're due, styled apart
+// from events; people/meId name whose they are; onCompleteTodo checks one off.
+export function WeekAtAGlance({
+  events, error, todayKey, id = 'week', title = 'Your week', collapsible = false, storageKey = 'fh_week_open',
+  todos = null, people = [], meId = null, onCompleteTodo = null,
+}) {
   const [open, setOpen] = useState(() => !collapsible || localStorage.getItem(storageKey) !== '0');
   const days = Array.from({ length: 7 }, (_, i) => toDateStr(addDays(dayFromKey(todayKey), i)));
+  const todoDays = todos ? todosByDay(todos, days) : null;
 
   function toggle() {
     setOpen((o) => {
@@ -107,11 +170,12 @@ export function WeekAtAGlance({ events, error, todayKey, id = 'week', title = 'Y
         <div id={`${id}-body`}>
           {error && <p className="p-4 text-sm text-gray-400">Couldn't load the calendar: {error}</p>}
           {!error && !events && <div className={open ? 'h-56 animate-pulse' : 'h-16 animate-pulse'} />}
-          {!error && events && !open && <WeekSummary events={events} todayKey={todayKey} days={days} />}
+          {!error && events && !open && <WeekSummary events={events} todayKey={todayKey} days={days} todoDays={todoDays} />}
           {!error && events && open && (
             <div className="divide-y divide-gray-800">
               {days.map((key) => {
                 const list = eventsOn(events, key);
+                const dueList = todoDays ? todoDays[key] : [];
                 const isToday = key === todayKey;
                 const d = dayFromKey(key);
                 return (
@@ -123,12 +187,16 @@ export function WeekAtAGlance({ events, error, todayKey, id = 'week', title = 'Y
                       <div className={`text-lg font-semibold leading-tight ${isToday ? 'text-white' : 'text-gray-300'}`}>{d.getDate()}</div>
                     </div>
                     <ul className="flex-1 min-w-0 self-center space-y-1">
-                      {list.length === 0 && <li className="text-sm text-gray-500">Nothing planned</li>}
+                      {list.length === 0 && dueList.length === 0 && <li className="text-sm text-gray-500">Nothing planned</li>}
                       {list.map((ev) => (
                         <li key={ev.id} className="flex gap-2 text-sm">
                           <span className="w-14 shrink-0 text-gray-400 tabular-nums">{whenOn(ev, key)}</span>
                           <span className="text-gray-100 truncate">{ev.summary || '(No title)'}</span>
                         </li>
+                      ))}
+                      {dueList.map((entry) => (
+                        <TodoLine key={`${entry.todo._id}${entry.preview ? '-r' : ''}`} entry={entry}
+                          people={people} meId={meId} onComplete={onCompleteTodo} />
                       ))}
                     </ul>
                   </div>
